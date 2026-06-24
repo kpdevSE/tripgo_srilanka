@@ -1,0 +1,16 @@
+[
+  {
+    "id": "dbeb5409-a506-4ad4-aeef-cce68698f795",
+    "name": "Kanishka Pasindu Mudithananda",
+    "email": "rosharamandari@gmail.com",
+    "passwordHash": "a73ad7f053599b5bcc43b0bcb4f171c911a15fbc41e3d08bbae3bbd22f049219",
+    "preferences": [],
+    "savedFavorites": {
+      "destinations": [],
+      "accommodations": [],
+      "activities": []
+    },
+    "emailAlerts": true,
+    "createdAt": "2026-06-24T05:21:51.081Z"
+  }
+]
