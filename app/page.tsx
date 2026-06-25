@@ -15,7 +15,7 @@ import WeatherMapSection from "@/components/WeatherMapSection";
 import AdminSection from "@/components/AdminSection";
 
 export default function Home() {
-  const { user, loading, login, register, error, clearError, logout } = useAuth();
+  const { user, token, loading, login, register, error, clearError, logout } = useAuth();
   const { showToast } = useNotification();
 
   // Tab & Language States
@@ -37,6 +37,80 @@ export default function Home() {
   const [authName, setFormName] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [showDrawer, setShowDrawer] = useState(false);
+
+  // Chatbot states
+  const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
+  const [chatInput, setChatInput] = useState<string>("");
+  const [chatHistory, setChatHistory] = useState<Array<{ role: "user" | "model"; text: string }>>([
+    {
+      role: "model",
+      text: "Ayubowan & Vanakkam! I am your TipGo Sri Lanka AI Travel Assistant. Ask me anything about local destinations, weather, directions, cultural guidelines, or Sinhala/Tamil phrases!"
+    }
+  ]);
+  const [loadingChat, setLoadingChat] = useState<boolean>(false);
+
+  const handleQuickPrompt = (promptText: string) => {
+    setChatInput("");
+    sendChatMessage(promptText);
+  };
+
+  const handleSendMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+    const msg = chatInput.trim();
+    setChatInput("");
+    sendChatMessage(msg);
+  };
+
+  const sendChatMessage = async (userMessage: string) => {
+    const updatedHistory = [...chatHistory, { role: "user" as const, text: userMessage }];
+    setChatHistory(updatedHistory);
+    setLoadingChat(true);
+
+    try {
+      const cleanedPrefs = user ? (user.preferences || []).filter(p => !p.startsWith("pace:") && !p.startsWith("diet:")) : [];
+      const travelPace = user?.preferences?.find(p => p.startsWith("pace:"))?.replace("pace:", "") || "standard";
+      const dietaryNeed = user?.preferences?.find(p => p.startsWith("diet:"))?.replace("diet:", "") || "none";
+
+      const requestPayload = {
+        message: userMessage,
+        history: updatedHistory.slice(0, -1).map(h => ({
+          role: h.role,
+          parts: [{ text: h.text }]
+        })),
+        profile: user ? {
+          preferences: cleanedPrefs,
+          pace: travelPace,
+          diet: dietaryNeed
+        } : undefined
+      };
+
+      console.log("[FRONTEND AI CHAT CHATBOT] Sending request payload:", requestPayload);
+
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(requestPayload)
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND AI CHAT CHATBOT] Received response successfully:", data);
+        setChatHistory(prev => [...prev, { role: "model", text: data.response }]);
+      } else {
+        console.error("[FRONTEND AI CHAT CHATBOT] Server returned an error status:", res.status);
+        setChatHistory(prev => [...prev, { role: "model", text: "I apologize, but I failed to fetch a response. Please try sending your message again." }]);
+      }
+    } catch (err) {
+      console.error("[FRONTEND AI CHAT CHATBOT] Network or parsing error occurred:", err);
+      setChatHistory(prev => [...prev, { role: "model", text: "Unable to connect to the AI travel assistant. Please check your internet connection." }]);
+    } finally {
+      setLoadingChat(false);
+    }
+  };
 
   // Redirect admins to Admin Portal, switch regular users back to explore if on admin tab
   useEffect(() => {
@@ -667,6 +741,120 @@ export default function Home() {
           </div>
         </div>
       )}
+
+      {/* Floating Chatbot Widget */}
+      <div className="fixed bottom-6 right-6 z-50">
+        {!isChatOpen ? (
+          <button
+            onClick={() => setIsChatOpen(true)}
+            className="bg-primary hover:bg-primary-hover text-white p-3.5 rounded-full shadow-2xl transition-transform hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
+            aria-label="Open AI Assistant"
+          >
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+            </svg>
+          </button>
+        ) : (
+          <div className="bg-card-bg border border-border-custom rounded-2xl shadow-2xl w-80 sm:w-96 h-[480px] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+            {/* Header */}
+            <div className="bg-primary text-white p-3.5 flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                </svg>
+                <div>
+                  <h4 className="font-extrabold text-xs">TipGo AI Travel Assistant</h4>
+                  <span className="text-[9px] text-white/80 block">Online &bull; Local Guide</span>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsChatOpen(false)}
+                className="text-white hover:text-white/80 p-1 rounded-full hover:bg-white/10 transition-colors"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {/* Messages */}
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50 dark:bg-slate-900/40">
+              {chatHistory.map((msg, idx) => (
+                <div
+                  key={idx}
+                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                >
+                  <div
+                    className={`max-w-[85%] rounded-2xl p-2.5 text-xs leading-relaxed ${
+                      msg.role === "user"
+                        ? "bg-primary text-white rounded-br-none"
+                        : "bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-border-custom rounded-bl-none shadow-xs"
+                    }`}
+                  >
+                    <div className="whitespace-pre-line">{msg.text}</div>
+                  </div>
+                </div>
+              ))}
+              {loadingChat && (
+                <div className="flex justify-start">
+                  <div className="bg-white dark:bg-slate-800 border border-border-custom rounded-2xl rounded-bl-none p-2.5 shadow-xs max-w-[85%]">
+                    <div className="flex gap-1 items-center h-4">
+                      <span className="w-1.5 h-1.5 bg-primary rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
+                      <span className="w-1.5 h-1.5 bg-primary rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
+                      <span className="w-1.5 h-1.5 bg-primary rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Suggested Quick Prompts */}
+            {chatHistory.length <= 1 && (
+              <div className="p-2 border-t border-border-custom bg-slate-50 dark:bg-slate-900/20 flex flex-wrap gap-1">
+                <button
+                  onClick={() => handleQuickPrompt("Translate 'Thank you' & 'How much is this?' to Sinhala and Tamil")}
+                  className="text-[9px] bg-white dark:bg-slate-800 border border-border-custom hover:border-primary text-slate-600 dark:text-slate-300 px-2 py-1 rounded-lg transition-colors text-left"
+                >
+                  Translate Sinhala/Tamil
+                </button>
+                <button
+                  onClick={() => handleQuickPrompt("What are the essential cultural etiquette rules for visiting Buddhist temples in Sri Lanka?")}
+                  className="text-[9px] bg-white dark:bg-slate-800 border border-border-custom hover:border-primary text-slate-600 dark:text-slate-300 px-2 py-1 rounded-lg transition-colors text-left"
+                >
+                  Temple Etiquette
+                </button>
+                <button
+                  onClick={() => handleQuickPrompt("Recommend key safety tips and directions for traveling around Ella and Kandy")}
+                  className="text-[9px] bg-white dark:bg-slate-800 border border-border-custom hover:border-primary text-slate-600 dark:text-slate-300 px-2 py-1 rounded-lg transition-colors text-left"
+                >
+                  Safety &amp; Directions
+                </button>
+              </div>
+            )}
+
+            {/* Input Form */}
+            <form onSubmit={handleSendMessage} className="p-2.5 bg-white dark:bg-slate-950 border-t border-border-custom flex gap-2">
+              <input
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="Ask weather, phrases, directions..."
+                className="flex-1 bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-1.5 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden"
+                disabled={loadingChat}
+              />
+              <button
+                type="submit"
+                disabled={loadingChat || !chatInput.trim()}
+                className="bg-primary hover:bg-primary-hover disabled:opacity-50 text-white p-1.5 rounded-xl transition-colors flex items-center justify-center cursor-pointer"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                </svg>
+              </button>
+            </form>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -146,6 +146,269 @@ export default function ExploreSection({
   const [newRating, setNewRating] = useState(5);
   const [newComment, setNewComment] = useState("");
 
+  // AI Local Insights Summary states and functions
+  const [aiInsight, setAiInsight] = useState<string>("");
+  const [loadingInsight, setLoadingInsight] = useState<boolean>(false);
+
+  // AI Virtual Audio Guide states
+  const [audioGuideScript, setAudioGuideScript] = useState<string>("");
+  const [loadingAudioGuide, setLoadingAudioGuide] = useState<boolean>(false);
+  const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const synthRef = useRef<SpeechSynthesis | null>(null);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
+  // AI Sentiment Summary states
+  interface SentimentData {
+    score: number;
+    pros: string[];
+    cons: string[];
+  }
+  const [sentimentData, setSentimentData] = useState<SentimentData | null>(null);
+  const [loadingSentiment, setLoadingSentiment] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      synthRef.current = window.speechSynthesis;
+    }
+  }, []);
+
+  // Stop speaking and clear AI data when selectedDest changes
+  useEffect(() => {
+    setAiInsight("");
+    setAudioGuideScript("");
+    setSentimentData(null);
+    if (synthRef.current) {
+      synthRef.current.cancel();
+    }
+    setIsSpeaking(false);
+    setIsPaused(false);
+  }, [selectedDest]);
+
+  const handleFetchAudioGuide = async () => {
+    if (!selectedDest) return;
+    setLoadingAudioGuide(true);
+    try {
+      console.log("[FRONTEND EXPLORE SECTION AI AUDIO GUIDE] Generating guide for:", selectedDest.name);
+      const res = await fetch("/api/ai/audioguide", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          destinationName: selectedDest.name,
+          description: selectedDest.description
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND EXPLORE SECTION AI AUDIO GUIDE] Received:", data);
+        setAudioGuideScript(data.script);
+      } else {
+        console.error("[FRONTEND EXPLORE SECTION AI AUDIO GUIDE] Server error status:", res.status);
+        showToast("Failed to fetch audio guide script.", "error");
+      }
+    } catch (err) {
+      console.error("[FRONTEND EXPLORE SECTION AI AUDIO GUIDE] Error:", err);
+      showToast("Error generating audio guide.", "error");
+    } finally {
+      setLoadingAudioGuide(false);
+    }
+  };
+
+  const handlePlayAudioGuide = () => {
+    if (!synthRef.current || !audioGuideScript) return;
+
+    if (isPaused) {
+      synthRef.current.resume();
+      setIsPaused(false);
+      setIsSpeaking(true);
+      return;
+    }
+
+    synthRef.current.cancel();
+
+    const utterance = new SpeechSynthesisUtterance(audioGuideScript);
+    utteranceRef.current = utterance;
+
+    const voices = synthRef.current.getVoices();
+    const englishVoice = voices.find(v => v.lang.startsWith("en-"));
+    if (englishVoice) {
+      utterance.voice = englishVoice;
+    }
+
+    utterance.onend = () => {
+      setIsSpeaking(false);
+      setIsPaused(false);
+    };
+
+    utterance.onerror = (e) => {
+      console.error("[FRONTEND EXPLORE SECTION AI AUDIO GUIDE] TTS error:", e);
+      setIsSpeaking(false);
+      setIsPaused(false);
+    };
+
+    setIsSpeaking(true);
+    setIsPaused(false);
+    synthRef.current.speak(utterance);
+  };
+
+  const handlePauseAudioGuide = () => {
+    if (!synthRef.current) return;
+    synthRef.current.pause();
+    setIsPaused(true);
+    setIsSpeaking(false);
+  };
+
+  const handleStopAudioGuide = () => {
+    if (!synthRef.current) return;
+    synthRef.current.cancel();
+    setIsSpeaking(false);
+    setIsPaused(false);
+  };
+
+  const handleFetchSentiment = async () => {
+    if (!selectedDest) return;
+    const destReviews = reviews.filter(r => r.destinationId === selectedDest.id);
+    if (destReviews.length === 0) {
+      showToast("There are no reviews for this destination yet to analyze.", "warning");
+      return;
+    }
+
+    setLoadingSentiment(true);
+    try {
+      console.log("[FRONTEND EXPLORE SECTION AI SENTIMENT] Analyzing reviews:", destReviews);
+      const res = await fetch("/api/ai/sentiment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          reviews: destReviews.map(r => r.comment)
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND EXPLORE SECTION AI SENTIMENT] Analysis Success:", data);
+        setSentimentData(data.sentiment);
+        showToast("Review sentiment analyzed successfully!", "success");
+      } else {
+        console.error("[FRONTEND EXPLORE SECTION AI SENTIMENT] Server error status:", res.status);
+        showToast("Failed to fetch sentiment analysis.", "error");
+      }
+    } catch (err) {
+      console.error("[FRONTEND EXPLORE SECTION AI SENTIMENT] Error:", err);
+      showToast("Error generating sentiment summary.", "error");
+    } finally {
+      setLoadingSentiment(false);
+    }
+  };
+
+  const handleFetchInsight = async () => {
+    if (!selectedDest) return;
+    setLoadingInsight(true);
+    try {
+      const destAlerts = alerts.filter(a => a.destinationId === selectedDest.id || a.destinationId === "all");
+      const destReviews = reviews.filter(r => r.destinationId === selectedDest.id);
+      
+      const alertsText = destAlerts.map(a => `${a.type.toUpperCase()} alert: ${a.title} - ${a.message}`).join("\n") || "No active warnings.";
+      const reviewsText = destReviews.map(r => `[Rating: ${r.rating}/5] ${r.comment}`).slice(0, 5).join("\n") || "No traveler reviews yet.";
+
+      const promptMessage = `Provide an "AI Local Insights Summary" for ${selectedDest.name} located in ${selectedDest.region}, Sri Lanka.
+Here is the destination information:
+Description: ${selectedDest.description}
+Highlights: ${selectedDest.highlights.join(", ")}
+Active travel alerts/warnings:
+${alertsText}
+Recent traveler reviews:
+${reviewsText}
+
+Create a tailored advice card formatted as a bulleted tip sheet. Include:
+1. Destination summary & vibe.
+2. Custom packing advice (what to wear, what to bring).
+3. Peak hours, crowd patterns, and best times of day to visit.
+4. Estimated local costs or budget tips formatted strictly in Sri Lankan Rupees (LKR).
+Ensure responses are premium, concise, structured with clear bold headers (e.g. using ###), and contain only valid LKR price references. Do not include raw single quotes in JSX, make sure to escape them or return clean text.`;
+
+      console.log("[FRONTEND EXPLORE SECTION AI INSIGHT] Request Prompt:", promptMessage);
+
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          message: promptMessage
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND EXPLORE SECTION AI INSIGHT] Response Success:", data);
+        setAiInsight(data.response);
+      } else {
+        console.error("[FRONTEND EXPLORE SECTION AI INSIGHT] Server Error Status:", res.status);
+        setAiInsight("Failed to generate AI insights. Please try again.");
+      }
+    } catch (err) {
+      console.error("[FRONTEND EXPLORE SECTION AI INSIGHT] Error occurred:", err);
+      setAiInsight("Error connecting to AI helper.");
+    } finally {
+      setLoadingInsight(false);
+    }
+  };
+
+  const formatBoldText = (text: string) => {
+    const parts = text.split(/(\*\*.*?\*\*)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith("**") && part.endsWith("**")) {
+        return <strong key={i} className="font-bold text-slate-900 dark:text-slate-100">{part.slice(2, -2)}</strong>;
+      }
+      return part;
+    });
+  };
+
+  const formatMarkdown = (text: string) => {
+    if (!text) return null;
+    return text.split("\n").map((line, index) => {
+      if (line.startsWith("###")) {
+        return (
+          <h4 key={index} className="font-extrabold text-sm text-slate-805 dark:text-slate-200 mt-4 mb-2">
+            {line.replace("###", "").trim()}
+          </h4>
+        );
+      }
+      if (line.startsWith("##")) {
+        return (
+          <h3 key={index} className="font-extrabold text-base text-slate-805 dark:text-slate-100 mt-4 mb-2">
+            {line.replace("##", "").trim()}
+          </h3>
+        );
+      }
+      if (line.startsWith("-") || line.startsWith("*")) {
+        const cleanLine = line.replace(/^[-*]\s*/, "");
+        return (
+          <li key={index} className="list-disc list-inside ml-2 text-xs text-slate-600 dark:text-slate-350 my-1">
+            {formatBoldText(cleanLine)}
+          </li>
+        );
+      }
+      if (line.trim() === "") {
+        return <div key={index} className="h-2" />;
+      }
+      return (
+        <p key={index} className="text-xs text-slate-600 dark:text-slate-350 my-1">
+          {formatBoldText(line)}
+        </p>
+      );
+    });
+  };
+
   const [leafletLoaded, setLeafletLoaded] = useState(false);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -704,6 +967,119 @@ export default function ExploreSection({
                     </div>
                   )}
 
+                  {/* AI Local Insights Summary */}
+                  <div className="bg-primary/5 border border-primary/10 rounded-xl p-4.5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-primary">
+                        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                        </svg>
+                        <h4 className="font-bold text-xs uppercase tracking-wider">AI Local Insights &amp; Advice</h4>
+                      </div>
+                      <button
+                        onClick={handleFetchInsight}
+                        disabled={loadingInsight}
+                        className="bg-primary hover:bg-primary-hover disabled:opacity-50 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                      >
+                        {loadingInsight ? "Analyzing..." : aiInsight ? "Regenerate Insight" : "Generate Insight"}
+                      </button>
+                    </div>
+
+                    {loadingInsight ? (
+                      <div className="py-4 flex flex-col items-center justify-center space-y-2">
+                        <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                        <p className="text-[10px] text-slate-500">Querying Gemini local guide AI...</p>
+                      </div>
+                    ) : aiInsight ? (
+                      <div className="text-xs space-y-1 bg-white dark:bg-slate-900/60 p-3 rounded-lg border border-border-custom max-h-60 overflow-y-auto">
+                        {formatMarkdown(aiInsight)}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        Click the button to get Gemini to analyze weather, warnings, traveler reviews, and overview details to generate customized packing list, peak hours, and local price guidelines in LKR.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* AI Virtual Audio Guide */}
+                  <div className="bg-primary/5 border border-primary/10 rounded-xl p-4.5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-primary">
+                        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                        </svg>
+                        <h4 className="font-bold text-xs uppercase tracking-wider">AI Storyteller Audio Guide</h4>
+                      </div>
+                      {!audioGuideScript && (
+                        <button
+                          onClick={handleFetchAudioGuide}
+                          disabled={loadingAudioGuide}
+                          className="bg-primary hover:bg-primary-hover disabled:opacity-50 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                        >
+                          {loadingAudioGuide ? "Generating..." : "Generate Audio Guide"}
+                        </button>
+                      )}
+                    </div>
+
+                    {loadingAudioGuide ? (
+                      <div className="py-4 flex flex-col items-center justify-center space-y-2">
+                        <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                        <p className="text-[10px] text-slate-500">Writing custom historical narrative script...</p>
+                      </div>
+                    ) : audioGuideScript ? (
+                      <div className="space-y-3 bg-white dark:bg-slate-900/60 p-3 rounded-lg border border-border-custom">
+                        <p className="text-[11px] italic text-slate-600 dark:text-slate-300 leading-relaxed">
+                          "{audioGuideScript}"
+                        </p>
+                        <div className="flex items-center gap-2 pt-1 border-t border-border-custom">
+                          {!isSpeaking ? (
+                            <button
+                              onClick={handlePlayAudioGuide}
+                              className="flex items-center gap-1 bg-green-600 hover:bg-green-700 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
+                                <path d="M8 5v14l11-7z"/>
+                              </svg>
+                              {isPaused ? "Resume Audio" : "Play Audio Guide"}
+                            </button>
+                          ) : (
+                            <button
+                              onClick={handlePauseAudioGuide}
+                              className="flex items-center gap-1 bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
+                                <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+                              </svg>
+                              Pause Audio
+                            </button>
+                          )}
+                          {(isSpeaking || isPaused) && (
+                            <button
+                              onClick={handleStopAudioGuide}
+                              className="flex items-center gap-1 bg-red-600 hover:bg-red-700 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
+                                <path d="M6 6h12v12H6z"/>
+                              </svg>
+                              Stop
+                            </button>
+                          )}
+                          <button
+                            onClick={handleFetchAudioGuide}
+                            disabled={loadingAudioGuide}
+                            className="text-[9px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 underline font-semibold ml-auto cursor-pointer"
+                          >
+                            Regenerate script
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        Generate a localized 3-sentence historical narrative narration script for this place, then play it out loud.
+                      </p>
+                    )}
+                  </div>
+
                   <div>
                     <h4 className="font-bold text-sm text-slate-400 uppercase tracking-wider mb-2">Description</h4>
                     <p className="text-slate-600 dark:text-slate-300 text-sm leading-relaxed">
@@ -883,6 +1259,96 @@ export default function ExploreSection({
                       {t.submit}
                     </button>
                   </form>
+
+                  {/* AI Review Sentiment Analyzer */}
+                  {reviews.filter((r) => r.destinationId === selectedDest.id).length > 0 && (
+                    <div className="bg-primary/5 border border-primary/10 rounded-xl p-4.5 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 text-primary">
+                          <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                          </svg>
+                          <h4 className="font-bold text-xs uppercase tracking-wider">Gemini Sentiment Analytics</h4>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleFetchSentiment}
+                          disabled={loadingSentiment}
+                          className="bg-primary hover:bg-primary-hover disabled:opacity-50 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                        >
+                          {loadingSentiment ? "Analyzing..." : sentimentData ? "Re-Analyze Sentiment" : "Analyze Reviews"}
+                        </button>
+                      </div>
+
+                      {loadingSentiment ? (
+                        <div className="py-4 flex flex-col items-center justify-center space-y-2">
+                          <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                          <p className="text-[10px] text-slate-500">Aggregating and processing traveler feedback...</p>
+                        </div>
+                      ) : sentimentData ? (
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 bg-white dark:bg-slate-900/60 p-4.5 rounded-lg border border-border-custom items-center">
+                          {/* Radial Gauge Column */}
+                          <div className="md:col-span-3 flex flex-col items-center justify-center text-center border-r md:border-r border-border-custom pr-4">
+                            <svg className="w-18 h-18" viewBox="0 0 36 36">
+                              <path
+                                className="text-slate-100 dark:text-slate-800"
+                                strokeWidth="3"
+                                stroke="currentColor"
+                                fill="none"
+                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                              />
+                              <path
+                                className={`${
+                                  sentimentData.score >= 80 ? "text-green-500" :
+                                  sentimentData.score >= 60 ? "text-amber-500" : "text-red-500"
+                                } transition-all duration-1000 ease-out`}
+                                strokeDasharray={`${sentimentData.score}, 100`}
+                                strokeWidth="3"
+                                strokeLinecap="round"
+                                stroke="currentColor"
+                                fill="none"
+                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                              />
+                              <text x="18" y="20.5" className="text-[7.5px] font-extrabold fill-slate-800 dark:fill-white" textAnchor="middle">
+                                {sentimentData.score}%
+                              </text>
+                            </svg>
+                            <span className="text-[10px] font-bold text-slate-500 mt-2 uppercase tracking-wider">Positivity Index</span>
+                          </div>
+
+                          {/* Pros & Cons Columns */}
+                          <div className="md:col-span-9 space-y-3 pl-2">
+                            <div>
+                              <h5 className="text-[10px] font-extrabold text-green-600 dark:text-green-400 uppercase tracking-wider flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-green-600"></span> Key Strengths (Pros)
+                              </h5>
+                              <ul className="list-disc list-inside text-[11px] text-slate-600 dark:text-slate-300 mt-1 pl-1 space-y-0.5">
+                                {sentimentData.pros.map((pro, index) => (
+                                  <li key={index}>{pro}</li>
+                                ))}
+                              </ul>
+                            </div>
+                            {sentimentData.cons && sentimentData.cons.length > 0 && (
+                              <div>
+                                <h5 className="text-[10px] font-extrabold text-red-500 uppercase tracking-wider flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-red-500"></span> Common Critiques (Cons)
+                                </h5>
+                                <ul className="list-disc list-inside text-[11px] text-slate-600 dark:text-slate-300 mt-1 pl-1 space-y-0.5">
+                                  {sentimentData.cons.map((con, index) => (
+                                    <li key={index}>{con}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Analyze overall sentiment, top strengths, and traveler complaints for this destination using AI review text processing.
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {/* Reviews List */}
                   <div className="space-y-4">

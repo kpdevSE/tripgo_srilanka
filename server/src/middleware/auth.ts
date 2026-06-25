@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import User from "../models/User";
 
-const JWT_SECRET = process.env.JWT_SECRET || "tipgo_srilanka_super_secure_jwt_secret_token_12345";
+const getJwtSecret = () => process.env.JWT_SECRET || "tipgo_srilanka_super_secure_jwt_secret_token_12345";
 
 export interface AuthenticatedRequest extends Request {
   userId?: string;
@@ -24,7 +24,7 @@ export function authMiddleware(
   const token = authHeader.split(" ")[1];
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: string; email: string; role?: string };
+    const decoded = jwt.verify(token, getJwtSecret()) as { id: string; email: string; role?: string };
     req.userId = decoded.id;
     req.userEmail = decoded.email;
     req.userRole = decoded.role || "user";
@@ -48,7 +48,7 @@ export async function adminMiddleware(
   const token = authHeader.split(" ")[1];
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: string; email: string; role?: string };
+    const decoded = jwt.verify(token, getJwtSecret()) as { id: string; email: string; role?: string };
     req.userId = decoded.id;
     req.userEmail = decoded.email;
 

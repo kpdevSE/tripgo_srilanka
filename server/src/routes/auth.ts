@@ -5,7 +5,7 @@ import User from "../models/User";
 import { authMiddleware, adminMiddleware, AuthenticatedRequest } from "../middleware/auth";
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || "tipgo_srilanka_super_secure_jwt_secret_token_12345";
+const getJwtSecret = () => process.env.JWT_SECRET || "tipgo_srilanka_super_secure_jwt_secret_token_12345";
 
 // @route   POST /api/auth/register
 // @desc    Register a new user
@@ -40,7 +40,7 @@ router.post("/register", async (req, res) => {
 
     await newUser.save();
 
-    const token = jwt.sign({ id: newUser._id, email: newUser.email, role: newUser.role }, JWT_SECRET, {
+    const token = jwt.sign({ id: newUser._id, email: newUser.email, role: newUser.role }, getJwtSecret(), {
       expiresIn: "7d"
     });
 
@@ -86,7 +86,7 @@ router.post("/login", async (req, res) => {
       return res.status(400).json({ error: "Invalid email or password." });
     }
 
-    const token = jwt.sign({ id: user._id, email: user.email, role: user.role }, JWT_SECRET, {
+    const token = jwt.sign({ id: user._id, email: user.email, role: user.role }, getJwtSecret(), {
       expiresIn: "7d"
     });
 

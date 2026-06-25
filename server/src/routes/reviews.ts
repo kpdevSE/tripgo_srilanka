@@ -1,5 +1,6 @@
 import { Router } from "express";
 import Review from "../models/Review";
+import { adminMiddleware } from "../middleware/auth";
 
 const router = Router();
 
@@ -50,6 +51,20 @@ router.post("/", async (req, res) => {
     return res.status(201).json(newReview);
   } catch (error: any) {
     return res.status(500).json({ error: error.message || "Failed to submit review." });
+  }
+});
+
+// @route   DELETE /api/reviews/:id
+// @desc    Delete a specific review by ID (Admin only)
+router.delete("/:id", adminMiddleware, async (req, res) => {
+  try {
+    const review = await Review.findByIdAndDelete(req.params.id);
+    if (!review) {
+      return res.status(404).json({ error: "Review not found." });
+    }
+    return res.json({ message: "Review deleted successfully.", id: req.params.id });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || "Failed to delete review." });
   }
 });
 

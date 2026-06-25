@@ -33,6 +33,53 @@ export default function BlogSection({ language }: BlogSectionProps) {
   const [newCommentText, setNewCommentText] = useState("");
   const [commentSubmitting, setCommentSubmitting] = useState(false);
 
+  // AI Post Takeaways states and functions
+  const [takeaways, setTakeaways] = useState<string>("");
+  const [loadingTakeaways, setLoadingTakeaways] = useState<boolean>(false);
+
+  useEffect(() => {
+    setTakeaways("");
+  }, [selectedPost]);
+
+  const handleFetchTakeaways = async () => {
+    if (!selectedPost) return;
+    setLoadingTakeaways(true);
+    try {
+      const prompt = `Summarize the following blog post article into exactly 3 short, punchy bulleted sentences.
+Title: ${selectedPost.title}
+Author: ${selectedPost.author}
+Category: ${selectedPost.category}
+Content: ${selectedPost.content}
+
+Return ONLY the 3 bulleted sentences, no extra introduction or explanation. Keep it extremely brief and high quality. Do not use raw single quotes in JSX.`;
+
+      console.log("[FRONTEND BLOG SECTION AI TAKEAWAYS] Request Prompt:", prompt);
+
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ message: prompt })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND BLOG SECTION AI TAKEAWAYS] Response Success:", data);
+        setTakeaways(data.response);
+      } else {
+        console.error("[FRONTEND BLOG SECTION AI TAKEAWAYS] Server Error Status:", res.status);
+        setTakeaways("Failed to retrieve takeaways.");
+      }
+    } catch (err) {
+      console.error("[FRONTEND BLOG SECTION AI TAKEAWAYS] Error occurred:", err);
+      setTakeaways("Error connecting to AI helper.");
+    } finally {
+      setLoadingTakeaways(false);
+    }
+  };
+
   useEffect(() => {
     const fetchPosts = async () => {
       try {
@@ -229,6 +276,36 @@ export default function BlogSection({ language }: BlogSectionProps) {
                   <p className="text-[10px] text-slate-400 font-semibold">{selectedPost.role}</p>
                 </div>
               </div>
+            </div>
+
+            {/* AI Post Takeaways */}
+            <div className="bg-primary/5 border border-primary/10 rounded-xl p-3.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-primary uppercase tracking-wider flex items-center gap-1">
+                  ✨ AI Key Takeaways
+                </span>
+                <button
+                  type="button"
+                  onClick={handleFetchTakeaways}
+                  disabled={loadingTakeaways}
+                  className="text-[9px] bg-primary text-white px-2 py-0.5 rounded hover:bg-primary-hover transition-colors font-bold cursor-pointer"
+                >
+                  {loadingTakeaways ? "Summarizing..." : takeaways ? "Recalculate" : "Generate Takeaways"}
+                </button>
+              </div>
+              {loadingTakeaways ? (
+                <div className="h-4 flex items-center justify-center">
+                  <span className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse" />
+                </div>
+              ) : takeaways ? (
+                <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pl-1 max-h-24 overflow-y-auto whitespace-pre-line">
+                  {takeaways}
+                </div>
+              ) : (
+                <p className="text-[10px] text-slate-450 leading-relaxed pl-1">
+                  Click the button to get 3 bulleted key takeaways from this article using Gemini.
+                </p>
+              )}
             </div>
 
             {/* Content */}

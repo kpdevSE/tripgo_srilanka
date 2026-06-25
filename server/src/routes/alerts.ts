@@ -1,5 +1,6 @@
 import { Router } from "express";
 import TravelAlert from "../models/TravelAlert";
+import { adminMiddleware } from "../middleware/auth";
 
 const router = Router();
 
@@ -72,6 +73,20 @@ router.delete("/", async (req, res) => {
     return res.json(seeded);
   } catch (error: any) {
     return res.status(500).json({ error: error.message || "Failed to reset travel alerts." });
+  }
+});
+
+// @route   DELETE /api/alerts/:id
+// @desc    Delete a specific alert by ID
+router.delete("/:id", adminMiddleware, async (req, res) => {
+  try {
+    const alert = await TravelAlert.findByIdAndDelete(req.params.id);
+    if (!alert) {
+      return res.status(404).json({ error: "Travel alert not found." });
+    }
+    return res.json({ message: "Travel alert deleted successfully.", id: req.params.id });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || "Failed to delete travel alert." });
   }
 });
 

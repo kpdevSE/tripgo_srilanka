@@ -83,40 +83,59 @@ export default function CommunityChat({ language }: CommunityChatProps) {
         };
         setMessages((prev) => [formattedMsg, ...prev]);
 
-        // Simulate auto local guide response after a small delay
-        if (newMessage.toLowerCase().includes("ella") || newMessage.toLowerCase().includes("rain")) {
-          setTimeout(async () => {
+        // Query Gemini chatbot backend for automated expert reply
+        setTimeout(async () => {
+          try {
+            const prompt = `You are a Local Guide Expert replying in a community chat to this traveler question/message: "${newMessage}". Keep your reply very concise (under 2 sentences), highly practical, friendly, and localized to Sri Lanka. Format any costs in LKR. Do not use raw single quotes in JSX.`;
+            
+            console.log("[FRONTEND COMMUNITY CHAT AI EXPERT] Request Prompt:", prompt);
+
+            const aiRes = await fetch("/api/ai/chat", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ message: prompt })
+            });
+
+            let aiMessage = "Ayubowan! Let me look into that for you. What else would you like to know about Sri Lanka?";
+            if (aiRes.ok) {
+              const aiData = await aiRes.json();
+              console.log("[FRONTEND COMMUNITY CHAT AI EXPERT] Response Success:", aiData);
+              aiMessage = aiData.response;
+            } else {
+              console.error("[FRONTEND COMMUNITY CHAT AI EXPERT] Server Error Status:", aiRes.status);
+            }
+
             const replyPayload = {
               author: "TipGo Assistant",
               role: "Local Expert",
               avatar: "🤖",
-              message: "Greetings! Based on current advisory, Ella is experiencing seasonal monsoon. High paths like Ella Rock get muddy. We advise setting out early at 6 AM. Let me know if you need transport contacts!",
+              message: aiMessage,
             };
 
-            try {
-              const replyRes = await fetch(`/api/chat/${formattedMsg.id}/reply`, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify(replyPayload),
-              });
+            const replyRes = await fetch(`/api/chat/${formattedMsg.id}/reply`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(replyPayload),
+            });
 
-              if (replyRes.ok) {
-                const updatedParentMsg = await replyRes.json();
-                const formattedParent = {
-                  ...updatedParentMsg,
-                  id: updatedParentMsg._id || updatedParentMsg.id,
-                };
-                setMessages((prev) =>
-                  prev.map((m) => (m.id === formattedMsg.id ? formattedParent : m))
-                );
-              }
-            } catch (replyErr) {
-              console.error("Error posting automated reply:", replyErr);
+            if (replyRes.ok) {
+              const updatedParentMsg = await replyRes.json();
+              const formattedParent = {
+                ...updatedParentMsg,
+                id: updatedParentMsg._id || updatedParentMsg.id,
+              };
+              setMessages((prev) =>
+                prev.map((m) => (m.id === formattedMsg.id ? formattedParent : m))
+              );
             }
-          }, 3000);
-        }
+          } catch (replyErr) {
+            console.error("Error posting automated reply:", replyErr);
+          }
+        }, 1500);
       }
     } catch (err) {
       console.error("Error posting chat message:", err);

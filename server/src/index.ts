@@ -1,6 +1,9 @@
 import dotenv from "dotenv";
 // Load env variables first
-dotenv.config();
+const envResult = dotenv.config();
+console.log("[SERVER START] dotenv config result:", envResult);
+console.log("[SERVER START] Current working directory:", process.cwd());
+console.log("[SERVER START] GEMINI_API_KEY exists?", !!process.env.GEMINI_API_KEY);
 
 import express from "express";
 import cors from "cors";
@@ -16,6 +19,7 @@ import blogRoutes from "./routes/blog";
 import reviewRoutes from "./routes/reviews";
 import chatRoutes from "./routes/chat";
 import alertRoutes from "./routes/alerts";
+import aiRoutes from "./routes/ai";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -44,6 +48,7 @@ app.use("/api/blog", blogRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/alerts", alertRoutes);
+app.use("/api/ai", aiRoutes);
 
 // Base Route
 app.get("/", (req, res) => {

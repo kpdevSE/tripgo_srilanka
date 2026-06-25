@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { useNotification } from "@/context/NotificationContext";
 import { Language, translations } from "@/utils/languages";
 import { TravelAlert } from "@/utils/mockData";
 
@@ -28,7 +29,11 @@ export default function ItineraryPlanner({
   onClearTrigger,
 }: ItineraryPlannerProps) {
   const { user, token, updateProfile } = useAuth();
+  const { showToast } = useNotification();
   const t = translations[language];
+
+  // AI Plan Generator State
+  const [loadingAI, setLoadingAI] = useState(false);
 
   // Itinerary state
   const [itinerary, setItinerary] = useState<ItineraryItem[]>([]);
@@ -171,6 +176,102 @@ export default function ItineraryPlanner({
     }
   };
 
+  const handleGenerateAIItinerary = async () => {
+    setLoadingAI(true);
+    try {
+      const cleanedPrefs = user ? (user.preferences || []).filter(p => !p.startsWith("pace:") && !p.startsWith("diet:")) : ["culture", "nature"];
+      const travelPace = user?.preferences?.find(p => p.startsWith("pace:"))?.replace("pace:", "") || "standard";
+      const dietaryNeed = user?.preferences?.find(p => p.startsWith("diet:"))?.replace("diet:", "") || "none";
+
+      const requestPayload = {
+        preferences: cleanedPrefs,
+        pace: travelPace,
+        diet: dietaryNeed
+      };
+
+      console.log("[FRONTEND ITINERARY PLANNER AI] Requesting itinerary generation:", requestPayload);
+
+      const res = await fetch("/api/ai/itinerary", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(requestPayload)
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND ITINERARY PLANNER AI] Generation success data:", data);
+
+        if (data.itinerary && Array.isArray(data.itinerary)) {
+          const generatedItems: ItineraryItem[] = [];
+          
+          data.itinerary.forEach((dayData: any) => {
+            const dayNum = Number(dayData.day);
+            
+            generatedItems.push({
+              id: `ai-dest-${dayNum}-${Math.random().toString(36).substr(2, 5)}`,
+              day: dayNum,
+              type: "destination",
+              name: dayData.title || `Day ${dayNum} Focus`,
+              details: `AI Curated Exploration Day`,
+              time: "08:00 AM"
+            });
+
+            if (Array.isArray(dayData.activities)) {
+              dayData.activities.forEach((act: any) => {
+                generatedItems.push({
+                  id: `ai-act-${Math.random().toString(36).substr(2, 9)}`,
+                  day: dayNum,
+                  type: "activity",
+                  name: act.activity,
+                  details: `${act.description} (Location: ${act.location || "N/A"}. Cost: ${act.cost || "Free"})`,
+                  time: act.time || "10:00 AM"
+                });
+              });
+            }
+
+            if (Array.isArray(dayData.diningRecommendations)) {
+              dayData.diningRecommendations.forEach((dining: any) => {
+                const times = ["07:30 AM", "01:00 PM", "07:30 PM"];
+                const mealTime = dining.meal?.toLowerCase().includes("breakfast") ? times[0] : 
+                                 dining.meal?.toLowerCase().includes("lunch") ? times[1] : times[2];
+                generatedItems.push({
+                  id: `ai-dine-${Math.random().toString(36).substr(2, 9)}`,
+                  day: dayNum,
+                  type: "activity",
+                  name: `${dining.meal || "Meal"}: ${dining.venue || "Local Cafe"}`,
+                  details: dining.note || "Recommended dining venue matching preferences.",
+                  time: mealTime
+                });
+              });
+            }
+          });
+
+          const sorted = generatedItems.sort((a, b) => {
+            if (a.day !== b.day) return a.day - b.day;
+            return a.time.localeCompare(b.time);
+          });
+
+          await saveItinerary(sorted);
+          showToast("Successfully generated custom 3-day AI itinerary!", "success");
+        } else {
+          console.error("[FRONTEND ITINERARY PLANNER AI] Invalid itinerary format in response:", data);
+          showToast("AI response format was invalid.", "error");
+        }
+      } else {
+        console.error("[FRONTEND ITINERARY PLANNER AI] Server error status code:", res.status);
+        showToast("Failed to fetch generated itinerary from backend.", "error");
+      }
+    } catch (err) {
+      console.error("[FRONTEND ITINERARY PLANNER AI] Generation failed with error:", err);
+      showToast("Error connecting to itinerary planner AI.", "error");
+    } finally {
+      setLoadingAI(false);
+    }
+  };
+
   const handleAddItem = (e: React.FormEvent) => {
     e.preventDefault();
     const newItem: ItineraryItem = {
@@ -305,6 +406,17 @@ export default function ItineraryPlanner({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             Add Timeline Item
+          </button>
+
+          <button
+            onClick={handleGenerateAIItinerary}
+            disabled={loadingAI}
+            className="w-full mt-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold text-xs py-2.5 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+            </svg>
+            {loadingAI ? "Generating 3-Day Plan..." : "AI Auto-Generate Plan"}
           </button>
         </div>
 

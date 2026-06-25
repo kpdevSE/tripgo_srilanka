@@ -80,24 +80,35 @@ export default function AdminSection({ language }: AdminSectionProps) {
   const { showToast } = useNotification();
   const t = translations[language];
 
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
   // Sub-tabs
-  const [activeSubTab, setActiveSubTab] = useState<"dashboard" | "destinations" | "chat" | "users">("dashboard");
+  const [activeSubTab, setActiveSubTab] = useState<"dashboard" | "destinations" | "chat" | "users" | "alerts" | "reviews">("dashboard");
   
   // Data States
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
-  const [alertsCount, setAlertsCount] = useState(0);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [reviewsList, setReviewsList] = useState<any[]>([]);
 
   // Loading & Error States
   const [bookingsLoading, setBookingsLoading] = useState(true);
   const [destinationsLoading, setDestinationsLoading] = useState(true);
   const [chatLoading, setChatLoading] = useState(true);
   const [usersLoading, setUsersLoading] = useState(true);
+  const [alertsLoading, setAlertsLoading] = useState(true);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Alerts Form States
+  const [alertType, setAlertType] = useState<"weather" | "road" | "safety">("weather");
+  const [alertDestId, setAlertDestId] = useState("all");
+  const [alertTitle, setAlertTitle] = useState("");
+  const [alertMessage, setAlertMessage] = useState("");
+  const [alertSeverity, setAlertSeverity] = useState<"info" | "warning" | "danger">("warning");
 
   // Place Creation Form States
   const [destName, setDestName] = useState("");
@@ -128,7 +139,8 @@ export default function AdminSection({ language }: AdminSectionProps) {
       fetchDestinations();
       fetchChatMessages();
       fetchUsersList();
-      fetchAlertsCount();
+      fetchAlerts();
+      fetchReviews();
     }
   }, [token]);
 
@@ -196,15 +208,106 @@ export default function AdminSection({ language }: AdminSectionProps) {
     }
   };
 
-  const fetchAlertsCount = async () => {
+  const fetchAlerts = async () => {
+    setAlertsLoading(true);
     try {
       const res = await fetch("/api/alerts");
       if (res.ok) {
         const data = await res.json();
-        setAlertsCount(data.length);
+        setAlerts(data);
       }
     } catch (err) {
       console.error("Error fetching alerts:", err);
+    } finally {
+      setAlertsLoading(false);
+    }
+  };
+
+  const fetchReviews = async () => {
+    setReviewsLoading(true);
+    try {
+      const res = await fetch("/api/reviews");
+      if (res.ok) {
+        const data = await res.json();
+        setReviewsList(data);
+      }
+    } catch (err) {
+      console.error("Error fetching reviews:", err);
+    } finally {
+      setReviewsLoading(false);
+    }
+  };
+
+  const handlePublishAlert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!alertTitle.trim() || !alertMessage.trim()) return;
+    setSubmitLoading(true);
+    try {
+      const res = await fetch("/api/alerts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          destinationId: alertDestId,
+          type: alertType,
+          title: alertTitle,
+          message: alertMessage,
+          severity: alertSeverity
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setAlerts((prev) => [data, ...prev]);
+        setAlertTitle("");
+        setAlertMessage("");
+        showToast("Travel alert published successfully!", "success");
+      } else {
+        showToast("Failed to publish travel alert.", "error");
+      }
+    } catch (err) {
+      console.error("Error publishing alert:", err);
+      showToast("Error connecting to server.", "error");
+    } finally {
+      setSubmitLoading(false);
+    }
+  };
+
+  const handleDeleteAlert = async (alertId: string) => {
+    try {
+      const res = await fetch(`/api/alerts/${alertId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setAlerts((prev) => prev.filter((a) => (a._id || a.id) !== alertId));
+        showToast("Travel alert terminated successfully.", "success");
+      } else {
+        showToast("Failed to delete alert.", "error");
+      }
+    } catch (err) {
+      console.error("Error deleting alert:", err);
+      showToast("Error connecting to server.", "error");
+    }
+  };
+
+  const handleDeleteReview = async (reviewId: string) => {
+    try {
+      const res = await fetch(`/api/reviews/${reviewId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setReviewsList((prev) => prev.filter((r) => (r._id || r.id) !== reviewId));
+        showToast("Review moderated and deleted.", "success");
+      } else {
+        showToast("Failed to moderate review.", "error");
+      }
+    } catch (err) {
+      console.error("Error deleting review:", err);
+      showToast("Error connecting to server.", "error");
     }
   };
 
@@ -580,6 +683,32 @@ export default function AdminSection({ language }: AdminSectionProps) {
             </svg>
             <span>Users Manager</span>
           </button>
+          <button
+            onClick={() => { setActiveSubTab("alerts"); setError(null); setSuccessMsg(null); }}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              activeSubTab === "alerts"
+                ? "bg-white dark:bg-slate-800 text-primary shadow-xs border border-border-custom"
+                : "text-slate-655 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <span>Alerts Manager</span>
+          </button>
+          <button
+            onClick={() => { setActiveSubTab("reviews"); setError(null); setSuccessMsg(null); }}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              activeSubTab === "reviews"
+                ? "bg-white dark:bg-slate-800 text-primary shadow-xs border border-border-custom"
+                : "text-slate-655 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.907c.961 0 1.36 1.246.588 1.81l-3.974 2.89a1 1 0 00-.364 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.89a1 1 0 00-1.176 0l-3.976 2.89c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.364-1.118L2.98 9.72c-.783-.57-.38-1.81.588-1.81h4.907a1 1 0 00.95-.69l1.519-4.674z" />
+            </svg>
+            <span>Reviews Moderator</span>
+          </button>
           </div>
           
           {/* Admin Quick Log Out */}
@@ -634,6 +763,81 @@ export default function AdminSection({ language }: AdminSectionProps) {
             <div className="bg-card-bg border border-border-custom p-4.5 rounded-2xl flex flex-col justify-between">
               <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Destinations</span>
               <span className="text-xl md:text-2xl font-black text-slate-800 dark:text-slate-100 mt-2">{destinations.length}</span>
+            </div>
+          </div>
+
+          {/* System Analytics Charts */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Chart 1: Revenue Trend */}
+            <div className="bg-card-bg border border-border-custom p-6 rounded-2xl shadow-xs space-y-4">
+              <h4 className="font-bold text-xs text-slate-500 uppercase tracking-wider">Monthly Bookings Revenue Trend</h4>
+              <div className="h-60 flex items-end gap-2.5 pt-4 border-b border-l border-border-custom px-2 relative">
+                {(() => {
+                  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+                  const revenueByMonth = Array(12).fill(0);
+                  bookings.forEach(b => {
+                    if (b.bookedAt) {
+                      const mIndex = new Date(b.bookedAt).getMonth();
+                      revenueByMonth[mIndex] += b.totalCost;
+                    }
+                  });
+                  const maxRevenue = Math.max(...revenueByMonth, 100000);
+                  return months.map((m, idx) => {
+                    const percent = (revenueByMonth[idx] / maxRevenue) * 100;
+                    return (
+                      <div key={idx} className="flex-1 flex flex-col items-center group relative h-full justify-end">
+                        <div className="absolute bottom-full mb-1 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-800 text-white text-[9px] font-mono px-2 py-0.5 rounded shadow-md pointer-events-none whitespace-nowrap z-10">
+                          LKR {revenueByMonth[idx].toLocaleString()}
+                        </div>
+                        <div 
+                          className="w-full bg-primary/80 group-hover:bg-primary rounded-t-sm transition-all duration-300"
+                          style={{ height: `${percent}%`, minHeight: revenueByMonth[idx] > 0 ? "4px" : "0" }}
+                        />
+                        <span className="text-[9px] text-slate-400 mt-2 font-bold select-none">{m}</span>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+            </div>
+
+            {/* Chart 2: Popular Excursions */}
+            <div className="bg-card-bg border border-border-custom p-6 rounded-2xl shadow-xs space-y-4">
+              <h4 className="font-bold text-xs text-slate-550 uppercase tracking-wider">Top Excursions by Travelers Joined</h4>
+              <div className="space-y-3.5 pt-2">
+                {(() => {
+                  const tourCounts: Record<string, number> = {};
+                  bookings.forEach(b => {
+                    tourCounts[b.tourTitle] = (tourCounts[b.tourTitle] || 0) + b.guests;
+                  });
+                  const tourPop = Object.entries(tourCounts)
+                    .map(([title, count]) => ({ title, count }))
+                    .sort((a, b) => b.count - a.count)
+                    .slice(0, 5);
+                  const maxGuests = Math.max(...tourPop.map(t => t.count), 1);
+                  return tourPop.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-10">No excursion bookings logged yet.</p>
+                  ) : (
+                    tourPop.map((t, idx) => {
+                      const widthPercent = (t.count / maxGuests) * 100;
+                      return (
+                        <div key={idx} className="space-y-1.5">
+                          <div className="flex justify-between text-[11px] font-bold text-slate-700 dark:text-slate-350">
+                            <span className="truncate max-w-[200px] sm:max-w-[280px]">{t.title}</span>
+                            <span className="font-mono text-primary">{t.count} travelers</span>
+                          </div>
+                          <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div 
+                              className="bg-accent h-full rounded-full transition-all duration-300"
+                              style={{ width: `${widthPercent}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })
+                  );
+                })()}
+              </div>
             </div>
           </div>
 
@@ -1194,6 +1398,206 @@ export default function AdminSection({ language }: AdminSectionProps) {
                       </tr>
                     );
                   })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Alerts Manager View */}
+      {activeSubTab === "alerts" && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-in text-xs">
+          {/* Left: Publish Alert Form */}
+          <div className="lg:col-span-1 bg-card-bg border border-border-custom rounded-2xl p-6 shadow-xs space-y-4 h-fit">
+            <h3 className="font-bold text-sm text-slate-800 dark:text-slate-200 uppercase tracking-wider">Publish New Travel Alert</h3>
+            <form onSubmit={handlePublishAlert} className="space-y-3.5">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Alert Category</label>
+                <select
+                  value={alertType}
+                  onChange={(e) => setAlertType(e.target.value as any)}
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden"
+                >
+                  <option value="weather">🌦️ Weather Advisory</option>
+                  <option value="road">🚧 Road Closure / Train delay</option>
+                  <option value="safety">⚠️ Safety Warning</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Target Location</label>
+                <select
+                  value={alertDestId}
+                  onChange={(e) => setAlertDestId(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden"
+                >
+                  <option value="all">Global (All Sri Lanka)</option>
+                  {destinations.map(d => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Severity Level</label>
+                <select
+                  value={alertSeverity}
+                  onChange={(e) => setAlertSeverity(e.target.value as any)}
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden"
+                >
+                  <option value="info">Info (Blue Notice)</option>
+                  <option value="warning">Warning (Yellow Advisory)</option>
+                  <option value="danger">Danger (Red Critical Warning)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Alert Title</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Flood Warning, Highway landslide..."
+                  value={alertTitle}
+                  onChange={(e) => setAlertTitle(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Advisory Message</label>
+                <textarea
+                  rows={4}
+                  required
+                  placeholder="Provide precise details and recommendations for travelers..."
+                  value={alertMessage}
+                  onChange={(e) => setAlertMessage(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitLoading}
+                className="w-full bg-primary hover:bg-primary-hover text-white text-xs font-bold py-2.5 rounded-xl transition-all shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {submitLoading ? "Publishing..." : "Broadcast Travel Alert"}
+              </button>
+            </form>
+          </div>
+
+          {/* Right: Active Alerts list */}
+          <div className="lg:col-span-2 bg-card-bg border border-border-custom rounded-2xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border-custom pb-2">
+              <h3 className="font-bold text-sm text-slate-800 dark:text-slate-200 uppercase tracking-wider">Active Broadcast Alerts</h3>
+              <button onClick={fetchAlerts} className="text-xs text-primary font-bold hover:underline">
+                Refresh Alerts
+              </button>
+            </div>
+
+            {alertsLoading ? (
+              <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500 text-xs">
+                <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                <span>Loading active alerts...</span>
+              </div>
+            ) : alerts.length === 0 ? (
+              <div className="py-20 text-center text-slate-500 text-xs">No active travel alerts broadcasted.</div>
+            ) : (
+              <div className="space-y-4">
+                {alerts.map((al) => {
+                  let alertColor = "bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/20 dark:text-blue-450 dark:border-blue-900/50";
+                  if (al.severity === "danger") {
+                    alertColor = "bg-red-50 text-red-800 border-red-200 dark:bg-red-950/20 dark:text-red-450 dark:border-red-900/50";
+                  } else if (al.severity === "warning") {
+                    alertColor = "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/20 dark:text-amber-450 dark:border-amber-900/50";
+                  }
+
+                  return (
+                    <div key={al._id || al.id} className={`p-4 rounded-xl border flex flex-col sm:flex-row justify-between gap-3 text-xs ${alertColor}`}>
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-black uppercase text-[9px] tracking-wider bg-white/60 dark:bg-black/30 px-1.5 py-0.5 rounded">
+                            {al.type}
+                          </span>
+                          <span className="font-bold">Location: {al.destinationId === "all" ? "All Sri Lanka" : al.destinationId}</span>
+                          <span className="text-[10px] opacity-75">{al.date}</span>
+                        </div>
+                        <h4 className="font-extrabold text-sm">{al.title}</h4>
+                        <p className="opacity-90 leading-relaxed">{al.message}</p>
+                      </div>
+                      <button
+                        onClick={() => handleDeleteAlert(al._id || al.id)}
+                        className="text-red-600 dark:text-red-400 hover:underline font-bold self-start sm:self-center shrink-0"
+                      >
+                        Terminate
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Reviews Moderator View */}
+      {activeSubTab === "reviews" && (
+        <div className="bg-card-bg border border-border-custom rounded-2xl shadow-xs overflow-hidden animate-fade-in">
+          <div className="p-5 border-b border-border-custom flex items-center justify-between">
+            <h3 className="font-bold text-sm text-slate-800 dark:text-slate-200 uppercase tracking-wider">Traveler Reviews Moderation</h3>
+            <button onClick={fetchReviews} className="text-xs text-primary font-bold hover:underline flex items-center gap-1">
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 7.89H18" />
+              </svg>
+              <span>Refresh Reviews</span>
+            </button>
+          </div>
+
+          {reviewsLoading ? (
+            <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500 text-xs">
+              <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              <span>Loading traveler reviews...</span>
+            </div>
+          ) : reviewsList.length === 0 ? (
+            <div className="py-20 text-center text-slate-500 text-xs">No traveler reviews found in the database.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[700px]">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-900 border-b border-border-custom text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                    <th className="py-4 px-6">Destination</th>
+                    <th className="py-4 px-6">Author</th>
+                    <th className="py-4 px-6">Rating</th>
+                    <th className="py-4 px-6">Comment</th>
+                    <th className="py-4 px-6">Date</th>
+                    <th className="py-4 px-6 text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-custom">
+                  {reviewsList.map((rev) => (
+                    <tr key={rev._id || rev.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/30 transition-colors">
+                      <td className="py-4 px-6 font-bold text-slate-800 dark:text-slate-200 capitalize">{rev.destinationId}</td>
+                      <td className="py-4 px-6">
+                        <p className="font-bold text-slate-700 dark:text-slate-350">{rev.author}</p>
+                        {rev.verified && (
+                          <span className="text-[8px] bg-emerald-100 text-emerald-800 px-1 rounded uppercase tracking-wider font-extrabold">
+                            Verified
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-4 px-6 text-amber-500 font-bold text-sm">{"★".repeat(rev.rating)}{"☆".repeat(5 - rev.rating)}</td>
+                      <td className="py-4 px-6 text-slate-655 dark:text-slate-400 max-w-xs truncate" title={rev.comment}>{rev.comment}</td>
+                      <td className="py-4 px-6 text-slate-400 text-[10px]">{rev.date}</td>
+                      <td className="py-4 px-6 text-center">
+                        <button
+                          onClick={() => handleDeleteReview(rev._id || rev.id)}
+                          className="text-red-500 hover:text-red-750 font-bold hover:underline transition-colors cursor-pointer"
+                        >
+                          Remove Review
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

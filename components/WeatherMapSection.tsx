@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { Language, translations } from "@/utils/languages";
+import { useAuth } from "@/context/AuthContext";
+import { useNotification } from "@/context/NotificationContext";
 
 interface WeatherMapSectionProps {
   language: Language;
@@ -186,6 +188,8 @@ const initialLocations: WeatherLocation[] = [
 ];
 
 export default function WeatherMapSection({ language }: WeatherMapSectionProps) {
+  const { token } = useAuth();
+  const { showToast } = useNotification();
   const t = translations[language];
 
   const [locations, setLocations] = useState<WeatherLocation[]>(initialLocations);
@@ -193,6 +197,117 @@ export default function WeatherMapSection({ language }: WeatherMapSectionProps) 
   const [searchQuery, setSearchQuery] = useState("");
   const [leafletLoaded, setLeafletLoaded] = useState(false);
   const [searchError, setSearchError] = useState("");
+
+  const [advisoryText, setAdvisoryText] = useState("");
+  const [loadingAdvisory, setLoadingAdvisory] = useState(false);
+
+  // Weather-Based Packing Checklist states
+  interface PackingItem {
+    category: string;
+    item: string;
+    reason: string;
+    checked: boolean;
+  }
+  const [packingList, setPackingList] = useState<PackingItem[] | null>(null);
+  const [loadingPacking, setLoadingPacking] = useState(false);
+
+  useEffect(() => {
+    setAdvisoryText("");
+    setPackingList(null);
+  }, [selectedLoc]);
+
+  const handleGeneratePackingList = async () => {
+    if (!selectedLoc) return;
+    setLoadingPacking(true);
+    try {
+      console.log("[FRONTEND WEATHER ADVISORY AI] Requesting packing list for:", selectedLoc.name);
+      
+      const res = await fetch("/api/ai/packinglist", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          location: selectedLoc.name,
+          forecast: selectedLoc.forecast.map((f) => `${f.day}: ${f.temp}°C (${f.condition})`)
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND WEATHER ADVISORY AI] Packing list response:", data);
+        if (Array.isArray(data.checklist)) {
+          const items = data.checklist.map((c: any) => ({
+            ...c,
+            checked: false
+          }));
+          setPackingList(items);
+          showToast("Weather-aware packing checklist generated!", "success");
+        } else {
+          showToast("AI response did not contain a valid packing list.", "error");
+        }
+      } else {
+        console.error("[FRONTEND WEATHER ADVISORY AI] Server error status code:", res.status);
+        showToast("Failed to fetch packing list from server.", "error");
+      }
+    } catch (err) {
+      console.error("[FRONTEND WEATHER ADVISORY AI] Error generating packing list:", err);
+      showToast("Error generating packing list.", "error");
+    } finally {
+      setLoadingPacking(false);
+    }
+  };
+
+  const handleTogglePackingItem = (index: number) => {
+    if (!packingList) return;
+    const updated = [...packingList];
+    updated[index].checked = !updated[index].checked;
+    setPackingList(updated);
+  };
+
+  const handleFetchAdvisory = async () => {
+    if (!selectedLoc) return;
+    setLoadingAdvisory(true);
+    try {
+      const forecastStr = selectedLoc.forecast
+        .map((f) => `${f.day}: ${f.temp}°C (${f.condition})`)
+        .join(", ");
+      const prompt = `Based on the following current weather details for ${selectedLoc.name}:
+- Temperature: ${selectedLoc.temp}°C
+- Humidity: ${selectedLoc.humidity}%
+- Wind: ${selectedLoc.windSpeed} km/h (${selectedLoc.windDir})
+- Weather Condition: ${selectedLoc.condition}
+- 5-Day Forecast: ${forecastStr}
+
+Please provide a short, exactly 2-sentence weather safety & travel advisory. Include helpful clothing tips, travel safety advice, or regional monsoon tips appropriate for these conditions. If you mention any prices or charges, format them in LKR. Keep it extremely concise and helpful.`;
+
+      console.log("[FRONTEND WEATHER ADVISORY AI] Request Prompt:", prompt);
+
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ message: prompt })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND WEATHER ADVISORY AI] Response Success:", data);
+        setAdvisoryText(data.response);
+      } else {
+        console.error("[FRONTEND WEATHER ADVISORY AI] Server Error Status:", res.status);
+        setAdvisoryText("Failed to retrieve advisory. Please try again.");
+      }
+    } catch (err) {
+      console.error(err);
+      setAdvisoryText("Error connecting to AI helper.");
+    } finally {
+      setLoadingAdvisory(false);
+    }
+  };
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -529,6 +644,112 @@ export default function WeatherMapSection({ language }: WeatherMapSectionProps) 
                 ))}
               </div>
             </div>
+          </div>
+
+          {/* AI Weather Safety & Advisory Panel */}
+          <div className="bg-card-bg border border-border-custom rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="font-bold text-xs text-primary uppercase tracking-wider flex items-center gap-1">
+                ✨ AI Weather Safety & Advisory
+              </h4>
+              <button
+                type="button"
+                onClick={handleFetchAdvisory}
+                disabled={loadingAdvisory}
+                className="text-[10px] bg-primary hover:bg-primary-hover text-white px-3 py-1.5 rounded-xl transition-all font-bold cursor-pointer"
+              >
+                {loadingAdvisory ? "Analyzing..." : advisoryText ? "Refresh Advisory" : "Ask AI Advisory"}
+              </button>
+            </div>
+            
+            {loadingAdvisory ? (
+              <div className="py-4 flex flex-col items-center justify-center space-y-2">
+                <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                <p className="text-[10px] text-slate-455 font-bold">Consulting local guide AI...</p>
+              </div>
+            ) : advisoryText ? (
+              <div className="text-xs text-slate-655 dark:text-slate-350 leading-relaxed border-l-2 border-primary pl-3 py-1 whitespace-pre-line">
+                {advisoryText}
+              </div>
+            ) : (
+              <p className="text-[10px] text-slate-400 leading-normal">
+                Need tips on what to wear or if monsoons will impact your travel? Click above to get Gemini&apos;s instant advice.
+              </p>
+            )}
+          </div>
+
+          {/* AI Weather Packing Checklist Panel */}
+          <div className="bg-card-bg border border-border-custom rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="font-bold text-xs text-primary uppercase tracking-wider flex items-center gap-1.5">
+                <svg className="w-4 h-4 text-primary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+                </svg>
+                Smart Packing Checklist
+              </h4>
+              {!packingList && (
+                <button
+                  type="button"
+                  onClick={handleGeneratePackingList}
+                  disabled={loadingPacking}
+                  className="text-[10px] bg-primary hover:bg-primary-hover text-white px-3 py-1.5 rounded-xl transition-all font-bold cursor-pointer"
+                >
+                  {loadingPacking ? "Generating..." : "Generate packing list"}
+                </button>
+              )}
+            </div>
+
+            {loadingPacking ? (
+              <div className="py-4 flex flex-col items-center justify-center space-y-2">
+                <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                <p className="text-[10px] text-slate-455 font-bold">Creating weather-customized packing lists...</p>
+              </div>
+            ) : packingList ? (
+              <div className="space-y-3">
+                <div className="divide-y divide-border-custom max-h-60 overflow-y-auto pr-1">
+                  {packingList.map((item, index) => (
+                    <div key={index} className="py-2.5 flex items-start gap-2.5 last:pb-0 first:pt-0">
+                      <input
+                        type="checkbox"
+                        checked={item.checked}
+                        onChange={() => handleTogglePackingItem(index)}
+                        className="w-4 h-4 mt-0.5 accent-primary rounded border-slate-350 cursor-pointer"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`text-xs font-bold ${item.checked ? "line-through text-slate-400" : "text-slate-700 dark:text-slate-300"}`}>
+                            {item.item}
+                          </span>
+                          <span className="text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/10 text-primary tracking-wider">
+                            {item.category}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 leading-normal mt-0.5">
+                          {item.reason}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-border-custom">
+                  <span className="text-[10px] text-slate-400 font-medium">
+                    {packingList.filter(i => i.checked).length} of {packingList.length} items packed
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleGeneratePackingList}
+                    disabled={loadingPacking}
+                    className="text-[9px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 underline font-semibold cursor-pointer"
+                  >
+                    Regenerate list
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[10px] text-slate-400 leading-normal">
+                Let Gemini build a customized packing list matching this 5-day forecast.
+              </p>
+            )}
           </div>
 
           {/* Interactive Map Box */}

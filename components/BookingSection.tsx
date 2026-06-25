@@ -24,6 +24,49 @@ export default function BookingSection({ language, onBookingSuccess }: BookingSe
   const [isBooking, setIsBooking] = useState(false);
   const [bookingRef, setBookingRef] = useState<string | null>(null);
 
+  // AI Smart Advisory states and functions
+  const [advisoryText, setAdvisoryText] = useState("");
+  const [loadingAdvisory, setLoadingAdvisory] = useState(false);
+
+  useEffect(() => {
+    setAdvisoryText("");
+  }, [selectedTour]);
+
+  const handleFetchAdvisory = async () => {
+    if (!selectedTour) return;
+    setLoadingAdvisory(true);
+    try {
+      const prompt = `Provide a concise "AI Cost Breakdown & Smart Tips" and "AI Smart Excursion Advisory" for the tour: "${selectedTour.title}".
+Cost per person is LKR ${selectedTour.pricePerPerson}.
+Please write 3 short bullet points offering cost-saving suggestions (or checklists) and tips for packing, hydration, or footwear for this specific excursion. Format prices in LKR. Keep it brief, and do not use raw single quotes in JSX.`;
+
+      console.log("[FRONTEND BOOKING SECTION AI ADVISORY] Request Prompt:", prompt);
+
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ message: prompt })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND BOOKING SECTION AI ADVISORY] Response Success:", data);
+        setAdvisoryText(data.response);
+      } else {
+        console.error("[FRONTEND BOOKING SECTION AI ADVISORY] Server Error Status:", res.status);
+        setAdvisoryText("Failed to retrieve smart tips.");
+      }
+    } catch (err) {
+      console.error("[FRONTEND BOOKING SECTION AI ADVISORY] Error occurred:", err);
+      setAdvisoryText("Error fetching smart advisory.");
+    } finally {
+      setLoadingAdvisory(false);
+    }
+  };
+
   useEffect(() => {
     const fetchData = async () => {
       try {
@@ -338,6 +381,35 @@ export default function BookingSection({ language, onBookingSuccess }: BookingSe
                       </button>
                     </div>
                   </div>
+                </div>
+                {/* AI Smart Excursion Advisory */}
+                <div className="bg-emerald-500/5 border border-emerald-500/10 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1">
+                      💡 AI Cost Breakdown &amp; Smart Tips
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleFetchAdvisory}
+                      disabled={loadingAdvisory}
+                      className="text-[9px] bg-primary text-white px-2 py-0.5 rounded hover:bg-primary-hover transition-colors font-bold cursor-pointer"
+                    >
+                      {loadingAdvisory ? "Loading..." : advisoryText ? "Refresh Tips" : "Get Tips"}
+                    </button>
+                  </div>
+                  {loadingAdvisory ? (
+                    <div className="h-4 flex items-center justify-center">
+                      <span className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse" />
+                    </div>
+                  ) : advisoryText ? (
+                    <div className="text-[10px] text-slate-600 dark:text-slate-350 whitespace-pre-line leading-relaxed pl-1 max-h-24 overflow-y-auto">
+                      {advisoryText}
+                    </div>
+                  ) : (
+                    <p className="text-[9px] text-slate-400 leading-relaxed pl-1">
+                      Click to analyze the tour and get safety, clothing, and packing recommendations.
+                    </p>
+                  )}
                 </div>
 
                 <div className="bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl space-y-2 border border-border-custom">
