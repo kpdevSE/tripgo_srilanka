@@ -58,6 +58,11 @@ router.post("/register", async (req, res) => {
         preferences: userSafe.preferences,
         savedFavorites: userSafe.savedFavorites,
         emailAlerts: userSafe.emailAlerts,
+        phone: userSafe.phone,
+        countryCode: userSafe.countryCode,
+        birthday: userSafe.birthday,
+        address: userSafe.address,
+        nationality: userSafe.nationality,
         createdAt: userSafe.createdAt
       }
     });
@@ -104,6 +109,11 @@ router.post("/login", async (req, res) => {
         preferences: userSafe.preferences,
         savedFavorites: userSafe.savedFavorites,
         emailAlerts: userSafe.emailAlerts,
+        phone: userSafe.phone,
+        countryCode: userSafe.countryCode,
+        birthday: userSafe.birthday,
+        address: userSafe.address,
+        nationality: userSafe.nationality,
         createdAt: userSafe.createdAt
       }
     });
@@ -134,6 +144,11 @@ router.get("/profile", authMiddleware, async (req: AuthenticatedRequest, res: Re
         preferences: userSafe.preferences,
         savedFavorites: userSafe.savedFavorites,
         emailAlerts: userSafe.emailAlerts,
+        phone: userSafe.phone,
+        countryCode: userSafe.countryCode,
+        birthday: userSafe.birthday,
+        address: userSafe.address,
+        nationality: userSafe.nationality,
         createdAt: userSafe.createdAt
       }
     });
@@ -146,7 +161,7 @@ router.get("/profile", authMiddleware, async (req: AuthenticatedRequest, res: Re
 // @desc    Update user profile
 router.put("/profile", authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { name, preferences, savedFavorites, emailAlerts, profilePicture } = req.body;
+    const { name, preferences, savedFavorites, emailAlerts, profilePicture, email, password, phone, countryCode, birthday, address, nationality } = req.body;
 
     const user = await User.findById(req.userId);
     if (!user) {
@@ -158,13 +173,39 @@ router.put("/profile", authMiddleware, async (req: AuthenticatedRequest, res: Re
     if (savedFavorites !== undefined) user.savedFavorites = savedFavorites;
     if (emailAlerts !== undefined) user.emailAlerts = emailAlerts;
     if (profilePicture !== undefined) user.profilePicture = profilePicture;
+    if (phone !== undefined) user.phone = phone;
+    if (countryCode !== undefined) user.countryCode = countryCode;
+    if (birthday !== undefined) user.birthday = birthday;
+    if (address !== undefined) user.address = address;
+    if (nationality !== undefined) user.nationality = nationality;
+
+    // Email update & uniqueness verification
+    if (email !== undefined && email.toLowerCase() !== user.email) {
+      const emailTaken = await User.findOne({ email: email.toLowerCase(), _id: { $ne: req.userId } });
+      if (emailTaken) {
+        return res.status(400).json({ error: "Email is already registered by another traveler." });
+      }
+      user.email = email.toLowerCase();
+    }
+
+    // Password hashing
+    if (password !== undefined && password.trim() !== "") {
+      const salt = await bcrypt.genSalt(10);
+      user.passwordHash = await bcrypt.hash(password, salt);
+    }
 
     await user.save();
+
+    // Re-sign token with updated email
+    const token = jwt.sign({ id: user._id, email: user.email, role: user.role }, getJwtSecret(), {
+      expiresIn: "7d"
+    });
 
     const userObj = user.toObject();
     const { passwordHash: _, ...userSafe } = userObj;
 
     return res.json({
+      token,
       user: {
         id: userSafe._id,
         name: userSafe.name,
@@ -174,6 +215,11 @@ router.put("/profile", authMiddleware, async (req: AuthenticatedRequest, res: Re
         preferences: userSafe.preferences,
         savedFavorites: userSafe.savedFavorites,
         emailAlerts: userSafe.emailAlerts,
+        phone: userSafe.phone,
+        countryCode: userSafe.countryCode,
+        birthday: userSafe.birthday,
+        address: userSafe.address,
+        nationality: userSafe.nationality,
         createdAt: userSafe.createdAt
       }
     });

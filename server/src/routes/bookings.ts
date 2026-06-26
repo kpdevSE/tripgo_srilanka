@@ -1,6 +1,8 @@
 import { Router, Response } from "express";
 import Booking from "../models/Booking";
+import User from "../models/User";
 import { authMiddleware, adminMiddleware, AuthenticatedRequest } from "../middleware/auth";
+import { sendBookingConfirmation } from "../utils/mail";
 
 const router = Router();
 
@@ -51,6 +53,28 @@ router.post("/", authMiddleware, async (req: AuthenticatedRequest, res: Response
     });
 
     await newBooking.save();
+
+    // Send confirmation email in the background
+    try {
+      const user = await User.findById(req.userId);
+      if (user && user.email) {
+        sendBookingConfirmation({
+          email: user.email,
+          name: user.name,
+          tourTitle: newBooking.tourTitle,
+          date: newBooking.date,
+          time: newBooking.time,
+          guests: newBooking.guests,
+          totalCost: newBooking.totalCost,
+          bookingCode: newBooking.bookingCode
+        }).catch(mailErr => {
+          console.error("[BOOKING ROUTE] Async send email error:", mailErr);
+        });
+      }
+    } catch (userErr) {
+      console.error("[BOOKING ROUTE] User fetch for email failed:", userErr);
+    }
+
     return res.status(201).json(newBooking);
   } catch (error: any) {
     return res.status(500).json({ error: error.message || "Failed to create booking." });

@@ -17,6 +17,11 @@ export interface User {
   preferences: string[];
   savedFavorites: SavedFavorites;
   emailAlerts: boolean;
+  phone?: string;
+  countryCode?: string;
+  birthday?: string;
+  address?: string;
+  nationality?: string;
   createdAt: string;
 }
 
@@ -28,7 +33,7 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<boolean>;
   register: (name: string, email: string, password: string) => Promise<boolean>;
   logout: () => void;
-  updateProfile: (fields: Partial<User>) => Promise<boolean>;
+  updateProfile: (fields: Partial<User> & { email?: string; password?: string }) => Promise<boolean>;
   clearError: () => void;
 }
 
@@ -128,7 +133,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setError(null);
   };
 
-  const updateProfile = async (fields: Partial<User>): Promise<boolean> => {
+  const updateProfile = async (fields: Partial<User> & { email?: string; password?: string }): Promise<boolean> => {
     if (!token) return false;
     setError(null);
     try {
@@ -145,6 +150,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setError(data.error || "Failed to update profile.");
         return false;
       }
+      
+      // Sync JWT token if it was re-signed
+      if (data.token) {
+        localStorage.setItem("tipgo_jwt_token", data.token);
+        setToken(data.token);
+      }
+      
       setUser(data.user);
       return true;
     } catch (err: any) {

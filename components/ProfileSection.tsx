@@ -68,6 +68,101 @@ export default function ProfileSection({ language }: ProfileSectionProps) {
   const [budgetPlan, setBudgetPlan] = useState<BudgetPlan | null>(null);
   const [loadingBudget, setLoadingBudget] = useState<boolean>(false);
 
+  // Settings tabs & forms state
+  const [activeRightTab, setActiveRightTab] = useState<"activity" | "settings">("activity");
+
+  // Personal Info Form States
+  const [personalName, setPersonalName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [countryCode, setCountryCode] = useState("+94");
+  const [birthday, setBirthday] = useState("");
+  const [address, setAddress] = useState("");
+  const [nationality, setNationality] = useState("");
+  const [savingDetails, setSavingDetails] = useState(false);
+
+  // Security Credentials Form States
+  const [securityEmail, setSecurityEmail] = useState("");
+  const [securityPassword, setSecurityPassword] = useState("");
+  const [securityConfirmPassword, setSecurityConfirmPassword] = useState("");
+  const [savingCredentials, setSavingCredentials] = useState(false);
+
+  // Synchronize fields when user object changes
+  useEffect(() => {
+    if (user) {
+      setPersonalName(user.name || "");
+      setPhone(user.phone || "");
+      setCountryCode(user.countryCode || "+94");
+      setBirthday(user.birthday || "");
+      setAddress(user.address || "");
+      setNationality(user.nationality || "");
+      setSecurityEmail(user.email || "");
+    }
+  }, [user]);
+
+  const handleSaveDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!personalName.trim()) {
+      showToast("Name is required.", "error");
+      return;
+    }
+    setSavingDetails(true);
+    try {
+      const success = await updateProfile({
+        name: personalName,
+        phone,
+        countryCode,
+        birthday,
+        address,
+        nationality,
+      });
+      if (success) {
+        showToast("Personal details updated successfully!", "success");
+      } else {
+        showToast(error || "Failed to update personal details.", "error");
+      }
+    } catch (err: any) {
+      showToast(err.message || "An error occurred.", "error");
+    } finally {
+      setSavingDetails(false);
+    }
+  };
+
+  const handleUpdateCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!securityEmail.trim()) {
+      showToast("Email address is required.", "error");
+      return;
+    }
+    if (securityPassword) {
+      if (securityPassword.length < 6) {
+        showToast("Password must be at least 6 characters long.", "error");
+        return;
+      }
+      if (securityPassword !== securityConfirmPassword) {
+        showToast("Passwords do not match.", "error");
+        return;
+      }
+    }
+    setSavingCredentials(true);
+    try {
+      const success = await updateProfile({
+        email: securityEmail,
+        ...(securityPassword ? { password: securityPassword } : {}),
+      });
+      if (success) {
+        showToast("Account credentials updated successfully!", "success");
+        setSecurityPassword("");
+        setSecurityConfirmPassword("");
+      } else {
+        showToast(error || "Failed to update credentials.", "error");
+      }
+    } catch (err: any) {
+      showToast(err.message || "An error occurred.", "error");
+    } finally {
+      setSavingCredentials(false);
+    }
+  };
+
 
 
   // Sync preferences on user load
@@ -629,7 +724,184 @@ export default function ProfileSection({ language }: ProfileSectionProps) {
 
       {/* Right Columns: Bookings & Favorites */}
       <div className="lg:col-span-2 space-y-6">
-        {/* Confirmed Bookings with tabs */}
+        
+        {/* Settings Tab Selector */}
+        <div className="flex bg-slate-100 dark:bg-slate-800 rounded-xl p-1 text-xs font-bold w-full border border-border-custom">
+          <button
+            onClick={() => setActiveRightTab("activity")}
+            className={`flex-1 py-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              activeRightTab === "activity"
+                ? "bg-white dark:bg-slate-900 text-primary shadow-xs font-black"
+                : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-350"
+            }`}
+          >
+            🧭 Activity Dashboard
+          </button>
+          <button
+            onClick={() => setActiveRightTab("settings")}
+            className={`flex-1 py-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              activeRightTab === "settings"
+                ? "bg-white dark:bg-slate-900 text-primary shadow-xs font-black"
+                : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-350"
+            }`}
+          >
+            ⚙️ Profile &amp; Security Settings
+          </button>
+        </div>
+
+        {activeRightTab === "settings" ? (
+          <div className="space-y-6">
+            {/* Personal Details Form */}
+            <form onSubmit={handleSaveDetails} className="bg-card-bg border border-border-custom rounded-2xl p-6 shadow-xs space-y-4">
+              <h3 className="font-bold text-base text-slate-800 dark:text-slate-100 pb-2 border-b border-border-custom flex items-center gap-2">
+                <span>👤</span>
+                <span>Personal Details</span>
+              </h3>
+              <p className="text-slate-500 text-[11px] leading-relaxed">
+                Add your phone number (with country code), birthdate, address, and nationality to customize your travel profiles.
+              </p>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={personalName}
+                    onChange={(e) => setPersonalName(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2.5 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden font-bold text-slate-700 dark:text-slate-200"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Nationality</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Sri Lankan, British, German"
+                    value={nationality}
+                    onChange={(e) => setNationality(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2.5 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden font-bold text-slate-700 dark:text-slate-200"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Birthday</label>
+                  <input
+                    type="date"
+                    value={birthday}
+                    onChange={(e) => setBirthday(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2.5 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden font-bold text-slate-700 dark:text-slate-200"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Mobile Number</label>
+                  <div className="flex gap-2">
+                    <select
+                      value={countryCode}
+                      onChange={(e) => setCountryCode(e.target.value)}
+                      className="bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2.5 px-2 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden w-28 shrink-0 font-bold text-slate-700 dark:text-slate-200"
+                    >
+                      <option value="+94">🇱🇰 +94</option>
+                      <option value="+1">🇺🇸 +1</option>
+                      <option value="+44">🇬🇧 +44</option>
+                      <option value="+91">🇮🇳 +91</option>
+                      <option value="+61">🇦🇺 +61</option>
+                      <option value="+49">🇩🇪 +49</option>
+                      <option value="+33">🇫🇷 +33</option>
+                      <option value="+960">🇲🇻 +960</option>
+                      <option value="+7">🇷🇺 +7</option>
+                    </select>
+                    <input
+                      type="tel"
+                      placeholder="77 123 4567"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      className="flex-1 bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2.5 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden font-bold text-slate-700 dark:text-slate-200"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Permanent Address</label>
+                <textarea
+                  placeholder="Street address, City, Country"
+                  rows={2}
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2.5 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden font-bold text-slate-700 dark:text-slate-200"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingDetails}
+                className="bg-primary hover:bg-primary-hover text-white text-xs font-bold py-2.5 px-6 rounded-xl transition-all shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {savingDetails ? "Saving details..." : "Save details"}
+              </button>
+            </form>
+
+            {/* Security Credentials Form */}
+            <form onSubmit={handleUpdateCredentials} className="bg-card-bg border border-border-custom rounded-2xl p-6 shadow-xs space-y-4">
+              <h3 className="font-bold text-base text-slate-800 dark:text-slate-100 pb-2 border-b border-border-custom flex items-center gap-2">
+                <span>🔑</span>
+                <span>Account Credentials &amp; Security</span>
+              </h3>
+              <p className="text-slate-500 text-[11px] leading-relaxed">
+                Update your registration email and password. If updated, a fresh session token will be re-signed automatically.
+              </p>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Email Address</label>
+                  <input
+                    type="email"
+                    required
+                    value={securityEmail}
+                    onChange={(e) => setSecurityEmail(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2.5 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden font-bold text-slate-700 dark:text-slate-200"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">New Password</label>
+                    <input
+                      type="password"
+                      placeholder="Leave blank to keep current"
+                      value={securityPassword}
+                      onChange={(e) => setSecurityPassword(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2.5 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden font-bold text-slate-700 dark:text-slate-200"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Confirm New Password</label>
+                    <input
+                      type="password"
+                      placeholder="Confirm new password"
+                      value={securityConfirmPassword}
+                      onChange={(e) => setSecurityConfirmPassword(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2.5 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden font-bold text-slate-700 dark:text-slate-200"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingCredentials}
+                className="bg-primary hover:bg-primary-hover text-white text-xs font-bold py-2.5 px-6 rounded-xl transition-all shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {savingCredentials ? "Updating credentials..." : "Update Credentials"}
+              </button>
+            </form>
+          </div>
+        ) : (
+          <>
+            {/* Confirmed Bookings with tabs */}
         <div className="bg-card-bg border border-border-custom rounded-2xl p-6 shadow-xs space-y-4">
           <h3 className="font-bold text-lg text-slate-800 dark:text-slate-100 pb-2 border-b border-border-custom flex items-center justify-between flex-wrap gap-2">
             <span>{t.myBookings}</span>
@@ -1015,6 +1287,8 @@ export default function ProfileSection({ language }: ProfileSectionProps) {
             </p>
           )}
         </div>
+        </>
+        )}
       </div>
 
       {/* Invoice receipt modal popup */}

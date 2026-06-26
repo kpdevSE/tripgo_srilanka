@@ -13,6 +13,11 @@ export interface IUser extends Document {
     activities: string[];
   };
   emailAlerts: boolean;
+  phone?: string;
+  countryCode?: string;
+  birthday?: string;
+  address?: string;
+  nationality?: string;
   createdAt: Date;
 }
 
@@ -29,6 +34,11 @@ const UserSchema: Schema = new Schema({
     activities: { type: [String], default: [] }
   },
   emailAlerts: { type: Boolean, default: true },
+  phone: { type: String, default: "" },
+  countryCode: { type: String, default: "" },
+  birthday: { type: String, default: "" },
+  address: { type: String, default: "" },
+  nationality: { type: String, default: "" },
   createdAt: { type: Date, default: Date.now }
 });
 

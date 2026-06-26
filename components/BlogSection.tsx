@@ -36,6 +36,7 @@ export default function BlogSection({ language }: BlogSectionProps) {
   // AI Post Takeaways states and functions
   const [takeaways, setTakeaways] = useState<string>("");
   const [loadingTakeaways, setLoadingTakeaways] = useState<boolean>(false);
+  const [showReceiptModal, setShowReceiptModal] = useState<boolean>(false);
 
   useEffect(() => {
     setTakeaways("");
@@ -68,6 +69,7 @@ Return ONLY the 3 bulleted sentences, no extra introduction or explanation. Keep
         const data = await res.json();
         console.log("[FRONTEND BLOG SECTION AI TAKEAWAYS] Response Success:", data);
         setTakeaways(data.response);
+        setShowReceiptModal(true);
       } else {
         console.error("[FRONTEND BLOG SECTION AI TAKEAWAYS] Server Error Status:", res.status);
         setTakeaways("Failed to retrieve takeaways.");
@@ -284,14 +286,25 @@ Return ONLY the 3 bulleted sentences, no extra introduction or explanation. Keep
                 <span className="text-[10px] font-bold text-primary uppercase tracking-wider flex items-center gap-1">
                   ✨ AI Key Takeaways
                 </span>
-                <button
-                  type="button"
-                  onClick={handleFetchTakeaways}
-                  disabled={loadingTakeaways}
-                  className="text-[9px] bg-primary text-white px-2 py-0.5 rounded hover:bg-primary-hover transition-colors font-bold cursor-pointer"
-                >
-                  {loadingTakeaways ? "Summarizing..." : takeaways ? "Recalculate" : "Generate Takeaways"}
-                </button>
+                <div className="flex gap-1.5">
+                  {takeaways && (
+                    <button
+                      type="button"
+                      onClick={() => setShowReceiptModal(true)}
+                      className="text-[9px] bg-slate-800 hover:bg-slate-900 text-white px-2 py-0.5 rounded transition-colors font-bold cursor-pointer"
+                    >
+                      📄 View Receipt
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleFetchTakeaways}
+                    disabled={loadingTakeaways}
+                    className="text-[9px] bg-primary text-white px-2 py-0.5 rounded hover:bg-primary-hover transition-colors font-bold cursor-pointer"
+                  >
+                    {loadingTakeaways ? "Summarizing..." : takeaways ? "Recalculate" : "Generate Takeaways"}
+                  </button>
+                </div>
               </div>
               {loadingTakeaways ? (
                 <div className="h-4 flex items-center justify-center">
@@ -599,6 +612,99 @@ Return ONLY the 3 bulleted sentences, no extra introduction or explanation. Keep
             </div>
           )}
         </>
+      )}
+
+      {/* AI Takeaways Receipt Modal */}
+      {showReceiptModal && selectedPost && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white text-slate-800 border border-slate-300 rounded-2xl max-w-md w-full p-6 shadow-2xl relative space-y-6">
+            <button
+              onClick={() => setShowReceiptModal(false)}
+              className="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+
+            {/* Receipt Header */}
+            <div className="border-b-2 border-dashed border-slate-200 pb-4 text-center space-y-1">
+              <span className="bg-primary/10 text-primary text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-wider">
+                Traveler AI Article Digest
+              </span>
+              <h3 className="text-base font-black tracking-wide uppercase text-slate-800 pt-1">
+                TipGo Sri Lanka Blog Insights
+              </h3>
+              <p className="text-[10px] text-slate-400">Gemini Powered High-Impact Key Takeaways</p>
+            </div>
+
+            {/* Details Table */}
+            <div className="space-y-3 text-xs leading-relaxed">
+              <div className="flex justify-between">
+                <span className="text-slate-400 font-semibold">Article Title:</span>
+                <span className="font-bold text-right text-slate-700 max-w-[240px] truncate">{selectedPost.title}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400 font-semibold">Author:</span>
+                <span className="font-bold text-slate-700">{selectedPost.author}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400 font-semibold">Category:</span>
+                <span className="font-bold text-slate-700">{selectedPost.category || "Sri Lanka Travel"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400 font-semibold">Digest Date:</span>
+                <span className="font-bold text-slate-700">{new Date().toLocaleDateString()}</span>
+              </div>
+            </div>
+
+            {/* Takeaways List styled like details box */}
+            <div className="border-t border-slate-100 pt-4 space-y-3 bg-slate-50 p-4 rounded-xl border border-dashed text-xs">
+              <div className="font-black text-slate-800 text-[10px] uppercase tracking-wider pb-1 border-b border-slate-200">
+                Key Bullet Points
+              </div>
+              {takeaways
+                .split("\n")
+                .map(line => line.replace(/^[\s*\-•\d.]+\s*/, "").trim())
+                .filter(line => line.length > 0)
+                .slice(0, 3)
+                .map((point, idx) => (
+                  <div key={idx} className="flex gap-2 items-start leading-normal text-slate-700 font-medium">
+                    <span className="text-primary font-bold">{idx + 1}.</span>
+                    <span>{point}</span>
+                  </div>
+                ))}
+            </div>
+
+            {/* Faux Barcode decoration */}
+            <div className="flex flex-col items-center space-y-1">
+              <div className="flex gap-0.5 justify-center h-8 w-44">
+                {[1, 2, 4, 1, 3, 1, 2, 4, 1, 2, 3, 1, 4, 1, 2, 3, 1, 1, 2].map((w, idx) => (
+                  <div key={idx} className="bg-slate-700 h-full" style={{ width: `${w}px` }} />
+                ))}
+              </div>
+              <span className="font-mono text-[9px] text-slate-400 font-bold">DIGEST-REF-{selectedPost.id || selectedPost._id || "BLOG"}</span>
+            </div>
+
+            {/* Action buttons */}
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  window.print();
+                }}
+                className="flex-1 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs py-2.5 rounded-xl transition-all cursor-pointer text-center"
+              >
+                Print Digest
+              </button>
+              <button
+                onClick={() => setShowReceiptModal(false)}
+                className="flex-1 bg-primary hover:bg-primary-hover text-white font-bold text-xs py-2.5 rounded-xl transition-all cursor-pointer text-center"
+              >
+                Close Receipt
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
