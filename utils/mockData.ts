@@ -59,10 +59,12 @@ export interface BlogPost {
 export interface ChatMessage {
   id: string;
   author: string;
-  role: "Traveler" | "Local Guide" | "Moderator";
+  role: "Traveler" | "Local Guide" | "Moderator" | "Local Expert" | "Local Assistant";
   avatar: string;
   message: string;
   timestamp: string;
+  channel?: "general" | "qa";
+  user?: any;
   replies: Array<{
     id: string;
     author: string;
@@ -70,6 +72,7 @@ export interface ChatMessage {
     avatar: string;
     message: string;
     timestamp: string;
+    user?: any;
   }>;
 }
 

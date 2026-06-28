@@ -23,6 +23,17 @@ export default function CommunityChat({ language }: CommunityChatProps) {
   const [activeReplyId, setActiveReplyId] = useState<string | null>(null);
 
   useEffect(() => {
+    console.log("[CommunityChat] Current user from AuthContext:", user);
+  }, [user]);
+
+  // AI Translation & Digest states
+  const [translatedMessages, setTranslatedMessages] = useState<Record<string, string>>({});
+  const [translatingMessageId, setTranslatingMessageId] = useState<string | null>(null);
+  const [boardDigest, setBoardDigest] = useState<string | null>(null);
+  const [loadingDigest, setLoadingDigest] = useState(false);
+  const [showDigestPanel, setShowDigestPanel] = useState(false);
+
+  useEffect(() => {
     const fetchChat = async () => {
       try {
         const res = await fetch("/api/chat");
@@ -56,7 +67,7 @@ export default function CommunityChat({ language }: CommunityChatProps) {
 
     const authorName = user ? user.name : "Guest Traveler";
     const authorRole = user ? "Traveler" : "Traveler";
-    const authorAvatar = user ? "🧗" : "✈️";
+    const authorAvatar = user && user.profilePicture ? user.profilePicture : (user ? "🧗" : "✈️");
 
     const msgPayload = {
       author: authorName,
@@ -64,6 +75,7 @@ export default function CommunityChat({ language }: CommunityChatProps) {
       avatar: authorAvatar,
       message: newMessage,
       channel: activeChannel,
+      userId: user ? user.id : undefined,
     };
 
     try {
@@ -148,6 +160,7 @@ export default function CommunityChat({ language }: CommunityChatProps) {
         message: newMessage,
         timestamp: new Date().toISOString(),
         replies: [],
+        user: user ? { _id: user.id, name: user.name, profilePicture: user.profilePicture } : undefined,
       };
       setMessages([msg, ...messages]);
     }
@@ -161,13 +174,14 @@ export default function CommunityChat({ language }: CommunityChatProps) {
 
     const authorName = user ? user.name : "Guest Traveler";
     const authorRole = user ? "Traveler" : "Traveler";
-    const authorAvatar = user ? "🧗" : "✈️";
+    const authorAvatar = user && user.profilePicture ? user.profilePicture : (user ? "🧗" : "✈️");
 
     const replyPayload = {
       author: authorName,
       role: authorRole,
       avatar: authorAvatar,
       message: replyMessage,
+      userId: user ? user.id : undefined,
     };
 
     try {
@@ -202,6 +216,7 @@ export default function CommunityChat({ language }: CommunityChatProps) {
         avatar: authorAvatar,
         message: replyMessage,
         timestamp: new Date().toISOString(),
+        user: user ? { _id: user.id, name: user.name, profilePicture: user.profilePicture } : undefined,
       };
       const updated = messages.map((m) => {
         if (m.id === parentId) {
@@ -214,6 +229,79 @@ export default function CommunityChat({ language }: CommunityChatProps) {
 
     setReplyMessage("");
     setActiveReplyId(null);
+  };
+
+  const handleTranslateMessage = async (msgId: string, text: string) => {
+    if (translatedMessages[msgId]) {
+      setTranslatedMessages((prev) => {
+        const copy = { ...prev };
+        delete copy[msgId];
+        return copy;
+      });
+      return;
+    }
+
+    setTranslatingMessageId(msgId);
+    try {
+      const langNames: Record<string, string> = { en: "English", si: "Sinhalese", ta: "Tamil", fr: "French" };
+      const targetLang = langNames[language] || "English";
+      
+      const prompt = `Translate the following travel message into ${targetLang}:\n"${text}"\nReturn only the translated text, do not write any greetings or explanations. Do not use raw single quotes.`;
+      
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ message: prompt }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setTranslatedMessages((prev) => ({ ...prev, [msgId]: data.response }));
+      } else {
+        showToast("Failed to translate message.", "error");
+      }
+    } catch (err) {
+      console.error("Translation error:", err);
+      showToast("Failed to translate message.", "error");
+    } finally {
+      setTranslatingMessageId(null);
+    }
+  };
+
+  const handleGenerateDigest = async () => {
+    setLoadingDigest(true);
+    setBoardDigest(null);
+    setShowDigestPanel(true);
+    try {
+      const activeChannelMsgs = messages.filter((m: any) => m.channel === activeChannel).slice(0, 10);
+      const textToAnalyze = activeChannelMsgs.map((m) => `User ${m.author}: "${m.message}"`).join("\n");
+      
+      const prompt = `Analyze these recent traveler posts on our Sri Lanka board:\n\n${textToAnalyze}\n\nSummarize the top 3 main concerns or travel advice trends in a structured summary. Write 3 short bullet points (1 sentence each). Focus on practical details like monsoons, transit routes, or safety. Keep prices in LKR. Do not use raw single quotes.`;
+
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ message: prompt }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setBoardDigest(data.response);
+      } else {
+        showToast("Failed to compile board digest.", "error");
+        setShowDigestPanel(false);
+      }
+    } catch (err) {
+      console.error("Digest compilation error:", err);
+      showToast("Failed to compile board digest.", "error");
+      setShowDigestPanel(false);
+    } finally {
+      setLoadingDigest(false);
+    }
   };
 
   return (
@@ -253,11 +341,75 @@ export default function CommunityChat({ language }: CommunityChatProps) {
 
       {/* Main Discussion Thread */}
       <div className="lg:col-span-3 space-y-6">
+        {/* AI Board Digest Co-pilot */}
+        <div className="bg-emerald-500/5 dark:bg-emerald-950/10 border border-emerald-500/20 rounded-3xl p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div className="space-y-1">
+              <h4 className="font-extrabold text-sm text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2">
+                <svg className="w-5 h-5 text-primary shrink-0 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                </svg>
+                <span>AI Board Digest Co-pilot</span>
+              </h4>
+              <p className="text-[11px] text-slate-500 leading-normal">Let Gemini analyze active threads to generate a summary of traveler tips and warnings.</p>
+            </div>
+            <button
+              onClick={handleGenerateDigest}
+              disabled={loadingDigest || messages.length === 0}
+              className="bg-primary hover:bg-primary-hover disabled:opacity-50 text-white font-bold text-xs px-4 py-2 rounded-xl transition-all flex items-center gap-2 cursor-pointer shadow-xs shrink-0"
+            >
+              {loadingDigest ? (
+                <>
+                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <span>Compiling...</span>
+                </>
+              ) : (
+                <>
+                  <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+                  </svg>
+                  <span>Generate AI Digest</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {showDigestPanel && (
+            <div className="bg-white dark:bg-slate-900 border border-border-custom p-4 rounded-2xl text-xs space-y-2.5 animate-fadeIn">
+              <div className="flex justify-between items-center border-b border-border-custom/50 pb-2">
+                <span className="font-extrabold text-[10px] uppercase text-emerald-600 dark:text-emerald-450 tracking-wider">
+                  Gemini 2.5 Board Digest ({activeChannel === "general" ? "General" : "Q&A"})
+                </span>
+                <button 
+                  onClick={() => setShowDigestPanel(false)} 
+                  className="text-slate-400 hover:text-slate-600 text-sm font-bold p-1 cursor-pointer"
+                >
+                  &times;
+                </button>
+              </div>
+              {loadingDigest ? (
+                <div className="flex items-center gap-2 py-2 text-slate-400">
+                  <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                  <span>Analyzing conversations...</span>
+                </div>
+              ) : (
+                <div className="text-slate-655 dark:text-slate-350 leading-relaxed whitespace-pre-line pl-1.5 border-l-2 border-primary/40">
+                  {boardDigest}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Post Message Input */}
         <form onSubmit={handlePostMessage} className="bg-card-bg border border-border-custom rounded-2xl p-6 shadow-xs space-y-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-lg">
-              {user ? "🧗" : "✈️"}
+            <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-lg overflow-hidden shrink-0">
+              {user && user.profilePicture ? (
+                <img src={user.profilePicture} alt={user.name} className="w-full h-full object-cover" />
+              ) : (
+                user ? "🧗" : "✈️"
+              )}
             </div>
             <div>
               <h4 className="font-bold text-sm text-slate-800 dark:text-slate-200">
@@ -293,12 +445,18 @@ export default function CommunityChat({ language }: CommunityChatProps) {
 
         {/* Message Feeds */}
         <div className="space-y-4">
-          {messages.map((msg) => (
+          {messages.filter((msg: any) => (msg.channel || "general") === activeChannel).map((msg) => (
             <div key={msg.id} className="bg-card-bg border border-border-custom rounded-2xl p-6 shadow-xs space-y-4">
               <div className="flex justify-between items-start">
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-850 flex items-center justify-center text-lg shadow-xs">
-                    {msg.avatar}
+                  <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-850 flex items-center justify-center text-lg shadow-xs overflow-hidden shrink-0">
+                    {msg.user && msg.user.profilePicture ? (
+                      <img src={msg.user.profilePicture} alt={msg.author} className="w-full h-full object-cover" />
+                    ) : msg.avatar && (msg.avatar.startsWith("http") || msg.avatar.startsWith("data:")) ? (
+                      <img src={msg.avatar} alt={msg.author} className="w-full h-full object-cover" />
+                    ) : (
+                      msg.avatar || "🧗"
+                    )}
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
@@ -314,9 +472,19 @@ export default function CommunityChat({ language }: CommunityChatProps) {
                 </div>
               </div>
 
-              <p className="text-slate-700 dark:text-slate-300 text-xs md:text-sm leading-relaxed whitespace-pre-wrap">
-                {msg.message}
-              </p>
+              <div className="space-y-2">
+                <p className="text-slate-700 dark:text-slate-300 text-xs md:text-sm leading-relaxed whitespace-pre-wrap">
+                  {translatedMessages[msg.id] ? translatedMessages[msg.id] : msg.message}
+                </p>
+                {translatedMessages[msg.id] && (
+                  <span className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-600 dark:text-emerald-450 text-[9px] font-bold px-2 py-0.5 rounded-md">
+                    <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 11.37 7.37 16.5 3 16.5" />
+                    </svg>
+                    <span>AI Translated</span>
+                  </span>
+                )}
+              </div>
 
               {/* Replies */}
               {msg.replies.length > 0 && (
@@ -324,7 +492,15 @@ export default function CommunityChat({ language }: CommunityChatProps) {
                   {msg.replies.map((reply) => (
                     <div key={reply.id} className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-[14px]">{reply.avatar}</span>
+                        <span className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-850 flex items-center justify-center text-[10px] overflow-hidden shrink-0">
+                          {reply.user && reply.user.profilePicture ? (
+                            <img src={reply.user.profilePicture} alt={reply.author} className="w-full h-full object-cover" />
+                          ) : reply.avatar && (reply.avatar.startsWith("http") || reply.avatar.startsWith("data:")) ? (
+                            <img src={reply.avatar} alt={reply.author} className="w-full h-full object-cover" />
+                          ) : (
+                            reply.avatar || "🧗"
+                          )}
+                        </span>
                         <span className="font-bold text-xs text-slate-800 dark:text-slate-200">{reply.author}</span>
                         <span className="bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400 text-[8px] font-bold px-1.5 py-0.2 rounded">
                           {reply.role}
@@ -368,15 +544,37 @@ export default function CommunityChat({ language }: CommunityChatProps) {
                     </button>
                   </form>
                 ) : (
-                  <button
-                    onClick={() => {
-                      setActiveReplyId(msg.id);
-                      setReplyMessage("");
-                    }}
-                    className="text-xs text-primary font-bold hover:underline flex items-center gap-1"
-                  >
-                    <span>💬</span> Reply to post
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() => {
+                        setActiveReplyId(msg.id);
+                        setReplyMessage("");
+                      }}
+                      className="text-xs text-primary font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>💬</span> Reply to post
+                    </button>
+                    
+                    <button
+                      onClick={() => handleTranslateMessage(msg.id, msg.message)}
+                      disabled={translatingMessageId === msg.id}
+                      className="text-xs text-slate-455 hover:text-slate-600 dark:text-slate-400 dark:hover:text-slate-300 font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      {translatingMessageId === msg.id ? (
+                        <>
+                          <div className="w-3 h-3 border border-slate-400 border-t-transparent rounded-full animate-spin" />
+                          <span>Translating...</span>
+                        </>
+                      ) : (
+                        <>
+                          <svg className="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 11.37 7.37 16.5 3 16.5" />
+                          </svg>
+                          <span>{translatedMessages[msg.id] ? "Show Original" : "Translate"}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

@@ -63,6 +63,11 @@ interface ChatMessage {
   timestamp: string;
   channel: string;
   replies: any[];
+  user?: {
+    name: string;
+    profilePicture?: string;
+    role?: string;
+  };
 }
 
 interface UserProfile {
@@ -1263,12 +1268,22 @@ export default function AdminSection({ language }: AdminSectionProps) {
               {chatMessages.map((msg) => (
                 <div key={msg._id || msg.id} className="p-5 flex justify-between items-start gap-4 hover:bg-slate-50/50 dark:hover:bg-slate-900/30 transition-colors">
                   <div className="flex gap-3">
-                    <div className="text-xl shrink-0 w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-850 flex items-center justify-center">
-                      {msg.avatar || "🧗"}
+                    <div className="text-xl shrink-0 w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-850 flex items-center justify-center overflow-hidden">
+                      {msg.user?.profilePicture ? (
+                        <img src={msg.user.profilePicture} alt={msg.user.name} className="w-full h-full object-cover rounded-lg" />
+                      ) : msg.avatar && msg.avatar !== "🧗" && !msg.avatar.startsWith("eyJ") ? (
+                        <span>{msg.avatar}</span>
+                      ) : (
+                        <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                        </svg>
+                      )}
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-xs text-slate-800 dark:text-slate-200">{msg.author}</span>
+                        <span className="font-bold text-xs text-slate-800 dark:text-slate-200">
+                          {msg.user?.name || msg.author || "Unknown User"}
+                        </span>
                         <span className="bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[8px] font-bold px-1.5 py-0.5 rounded capitalize">{msg.role}</span>
                         <span className="text-[10px] text-slate-400">• in #{msg.channel || "general"}</span>
                         <span className="text-[10px] text-slate-400">• {new Date(msg.timestamp).toLocaleString()}</span>
@@ -1280,7 +1295,7 @@ export default function AdminSection({ language }: AdminSectionProps) {
                           {msg.replies.map((reply: any) => (
                             <div key={reply.id} className="text-xs space-y-0.5 border-l-2 border-primary/20 pl-2.5">
                               <p className="font-semibold text-slate-700 dark:text-slate-300">
-                                {reply.author} <span className="text-[9px] text-slate-400 font-normal">({reply.role})</span>
+                                {reply.user?.name || reply.author || "Unknown User"} <span className="text-[9px] text-slate-400 font-normal">({reply.role})</span>
                               </p>
                               <p className="text-slate-500 dark:text-slate-400">{reply.message}</p>
                             </div>
@@ -1419,9 +1434,9 @@ export default function AdminSection({ language }: AdminSectionProps) {
                   onChange={(e) => setAlertType(e.target.value as any)}
                   className="w-full bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl py-2 px-3 text-xs focus:ring-2 focus:ring-primary focus:outline-hidden"
                 >
-                  <option value="weather">🌦️ Weather Advisory</option>
-                  <option value="road">🚧 Road Closure / Train delay</option>
-                  <option value="safety">⚠️ Safety Warning</option>
+                  <option value="weather">Weather Advisory</option>
+                  <option value="road">Road Disruption / Train Delay</option>
+                  <option value="safety">Safety Warning</option>
                 </select>
               </div>
 

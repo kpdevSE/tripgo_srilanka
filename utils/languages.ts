@@ -3,6 +3,7 @@ export type Language = "en" | "si" | "ta" | "fr";
 export const translations = {
   en: {
     appName: "TipGo Sri Lanka",
+    home: "Home",
     explore: "Explore Guides",
     planner: "Itinerary Planner",
     booking: "Book Tours",
@@ -61,6 +62,7 @@ export const translations = {
   },
   si: {
     appName: "TipGo ශ්‍රී ලංකා",
+    home: "මුල් පිටුව",
     explore: "ගවේෂණය කරන්න",
     planner: "සංචාරක සැලසුම්කරු",
     booking: "සංචාර වෙන්කිරීම",
@@ -119,6 +121,7 @@ export const translations = {
   },
   ta: {
     appName: "TipGo ஸ்ரீலங்கா",
+    home: "முகப்பு",
     explore: "ஆராய்க",
     planner: "பயணத் திட்டம்",
     booking: "சுற்றுலா முன்பதிவு",
@@ -177,6 +180,7 @@ export const translations = {
   },
   fr: {
     appName: "TipGo Sri Lanka",
+    home: "Accueil",
     explore: "Explorer",
     planner: "Planificateur d'Itinéraire",
     booking: "Réserver des Visites",

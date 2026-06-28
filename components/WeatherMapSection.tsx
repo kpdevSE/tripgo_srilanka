@@ -4,9 +4,11 @@ import React, { useState, useEffect, useRef } from "react";
 import { Language, translations } from "@/utils/languages";
 import { useAuth } from "@/context/AuthContext";
 import { useNotification } from "@/context/NotificationContext";
+import { TravelAlert } from "@/utils/mockData";
 
 interface WeatherMapSectionProps {
   language: Language;
+  alerts?: TravelAlert[];
 }
 
 interface WeatherLocation {
@@ -187,7 +189,7 @@ const initialLocations: WeatherLocation[] = [
   }
 ];
 
-export default function WeatherMapSection({ language }: WeatherMapSectionProps) {
+export default function WeatherMapSection({ language, alerts = [] }: WeatherMapSectionProps) {
   const { token } = useAuth();
   const { showToast } = useNotification();
   const t = translations[language];
@@ -200,6 +202,221 @@ export default function WeatherMapSection({ language }: WeatherMapSectionProps) 
 
   const [advisoryText, setAdvisoryText] = useState("");
   const [loadingAdvisory, setLoadingAdvisory] = useState(false);
+
+  // GDACS Disasters state & methods
+  interface GDACSDisaster {
+    id: string;
+    eventtype: string;
+    typeLabel: string;
+    name: string;
+    description: string;
+    alertlevel: string;
+    country: string;
+    fromdate: string;
+    severity: string;
+    coordinates: [number, number];
+  }
+
+  const [disasters, setDisasters] = useState<GDACSDisaster[]>([]);
+  const [loadingDisasters, setLoadingDisasters] = useState(false);
+  const [disasterError, setDisasterError] = useState("");
+  const [analyzingDisasterId, setAnalyzingDisasterId] = useState<string | null>(null);
+  const [disasterAdvisories, setDisasterAdvisories] = useState<Record<string, string>>({});
+
+  const mapWeatherCodeToCondition = (code: number): string => {
+    if (code === 0) return "Sunny & Clear";
+    if (code >= 1 && code <= 3) return "Partly Cloudy";
+    if (code === 45 || code === 48) return "Misty Fog";
+    if (code >= 51 && code <= 55) return "Light Drizzle";
+    if (code >= 61 && code <= 65) return "Heavy Rain";
+    if (code >= 80 && code <= 82) return "Rain Showers";
+    if (code >= 95 && code <= 99) return "Thunderstorms";
+    return "Partly Cloudy";
+  };
+
+  const getWindDirection = (degree: number): string => {
+    if (degree >= 337.5 || degree < 22.5) return "N";
+    if (degree >= 22.5 && degree < 67.5) return "NE";
+    if (degree >= 67.5 && degree < 112.5) return "E";
+    if (degree >= 112.5 && degree < 157.5) return "SE";
+    if (degree >= 157.5 && degree < 202.5) return "S";
+    if (degree >= 202.5 && degree < 247.5) return "SW";
+    if (degree >= 247.5 && degree < 292.5) return "W";
+    if (degree >= 292.5 && degree < 337.5) return "NW";
+    return "N";
+  };
+
+  const fetchDisasters = async () => {
+    setLoadingDisasters(true);
+    setDisasterError("");
+    try {
+      const res = await fetch("/api/alerts/gdacs");
+      if (res.ok) {
+        const data = await res.json();
+        setDisasters(data);
+      } else {
+        setDisasterError("Failed to load real-time disasters.");
+      }
+    } catch (err) {
+      console.error(err);
+      setDisasterError("Error fetching disaster data.");
+    } finally {
+      setLoadingDisasters(false);
+    }
+  };
+
+  const handlePlotDisaster = (disaster: GDACSDisaster) => {
+    if (!leafletLoaded || !mapRef.current) {
+      showToast("Map is not loaded yet.", "error");
+      return;
+    }
+    const L = (window as any).L;
+    const map = mapRef.current;
+    const [lon, lat] = disaster.coordinates;
+
+    if (typeof lat !== "number" || typeof lon !== "number" || isNaN(lat) || isNaN(lon)) {
+      showToast("Invalid coordinates for this disaster.", "error");
+      return;
+    }
+
+    map.setView([lat, lon], 7, { animate: true, duration: 1.5 });
+
+    const markerColor = disaster.alertlevel === "Red" ? "#ef4444" : disaster.alertlevel === "Orange" ? "#f59e0b" : "#10b981";
+
+    const popupContent = `
+      <div style="font-family: sans-serif; font-size: 11px; padding: 2px; min-width: 160px; max-width: 220px; line-height: 1.4;">
+        <h4 style="margin: 0 0 2px 0; color: #ef4444; font-weight: 800; font-size: 12px;">[DISASTER] ${disaster.name}</h4>
+        <p style="margin: 0; color: #475569; font-weight: 700;">Location: ${disaster.country}</p>
+        <p style="margin: 4px 0 0 0; font-size: 10px; color: #64748b;">${disaster.severity}</p>
+      </div>
+    `;
+
+    const disasterIcon = L.divIcon({
+      html: `
+        <div style="position: relative; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;">
+          <div style="position: absolute; width: 32px; height: 32px; border-radius: 50%; background-color: ${markerColor}; opacity: 0.3; animation: ping-glow 1.5s ease-in-out infinite;"></div>
+          <div style="position: relative; width: 16px; height: 16px; border-radius: 50%; background-color: ${markerColor}; border: 2.5px solid #ffffff; box-shadow: 0 2px 5px rgba(0,0,0,0.45);"></div>
+        </div>
+      `,
+      className: "custom-disaster-marker",
+      iconSize: [40, 40],
+      iconAnchor: [20, 20],
+      popupAnchor: [0, -12]
+    });
+
+    const tempMarker = L.marker([lat, lon], { icon: disasterIcon }).addTo(map);
+    tempMarker.bindPopup(popupContent).openPopup();
+
+    setTimeout(() => {
+      tempMarker.remove();
+    }, 15000);
+
+    showToast(`Centering map on: ${disaster.name}`, "info");
+  };
+
+  const handleAnalyzeDisaster = async (disaster: GDACSDisaster) => {
+    setAnalyzingDisasterId(disaster.id);
+    try {
+      const prompt = `You are the TipGo Sri Lanka Travel Safety Assistant. Analyze the following disaster:
+- Event Type: ${disaster.typeLabel}
+- Event Name: ${disaster.name}
+- Country/Location: ${disaster.country}
+- Start Date: ${disaster.fromdate}
+- Severity: ${disaster.severity}
+
+Please provide a concise, exactly two-sentence safety advisory. Specifically focus on potential South Asian and Sri Lankan travel impacts (e.g., if there is no impact, clearly state that it is safe to travel to Sri Lanka, but list general precautions). Keep any prices or costs strictly in LKR. Do not use raw single quotes (use &apos; or double quotes).`;
+
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ message: prompt })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setDisasterAdvisories((prev) => ({
+          ...prev,
+          [disaster.id]: data.response
+        }));
+        showToast("Travel impact analyzed successfully!", "success");
+      } else {
+        showToast("Failed to analyze travel impact.", "error");
+      }
+    } catch (err) {
+      console.error(err);
+      showToast("Error analyzing travel impact.", "error");
+    } finally {
+      setAnalyzingDisasterId(null);
+    }
+  };
+
+  // Fetch real-time weather on mount for all initial locations
+  useEffect(() => {
+    const fetchAllWeather = async () => {
+      try {
+        const updatedLocations = await Promise.all(
+          initialLocations.map(async (loc) => {
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure&daily=weather_code,temperature_2m_max,uv_index_max&timezone=auto`;
+            const res = await fetch(url);
+            if (res.ok) {
+              const data = await res.json();
+              const current = data.current;
+              const daily = data.daily;
+
+              const currentTemp = Math.round(current.temperature_2m);
+              const currentCondition = mapWeatherCodeToCondition(current.weather_code);
+              const humidity = current.relative_humidity_2m;
+              const windSpeed = Math.round(current.wind_speed_10m);
+              const windDir = getWindDirection(current.wind_direction_10m);
+              const pressure = Math.round(current.surface_pressure);
+              const uvIndex = daily && daily.uv_index_max ? Math.round(daily.uv_index_max[0]) : 4;
+
+              const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+              const forecast = (daily.time || []).slice(1, 6).map((timeStr: string, idx: number) => {
+                const date = new Date(timeStr);
+                const dayName = weekdays[date.getDay()];
+                const temp = Math.round(daily.temperature_2m_max[idx + 1]);
+                const code = daily.weather_code[idx + 1];
+                return {
+                  day: dayName,
+                  temp,
+                  condition: mapWeatherCodeToCondition(code)
+                };
+              });
+
+              return {
+                ...loc,
+                temp: currentTemp,
+                condition: currentCondition,
+                humidity,
+                windSpeed,
+                windDir,
+                pressure,
+                uvIndex,
+                forecast: forecast.length > 0 ? forecast : loc.forecast
+              };
+            }
+            return loc;
+          })
+        );
+        setLocations(updatedLocations);
+
+        // Update selected location with new data
+        const updatedSelected = updatedLocations.find((l) => l.id === selectedLoc.id);
+        if (updatedSelected) {
+          setSelectedLoc(updatedSelected);
+        }
+      } catch (err) {
+        console.error("Failed to fetch real weather data:", err);
+      }
+    };
+
+    fetchAllWeather();
+    fetchDisasters();
+  }, []);
 
   // Weather-Based Packing Checklist states
   interface PackingItem {
@@ -342,7 +559,7 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
     };
   }, []);
 
-  // Initialize and update Map markers
+  // Initialize Leaflet Map once and cleanup on unmount
   useEffect(() => {
     if (!leafletLoaded || !mapContainerRef.current) return;
     const L = (window as any).L;
@@ -361,6 +578,21 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
       markersGroupRef.current = L.featureGroup().addTo(map);
     }
 
+    return () => {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        markersGroupRef.current = null;
+      }
+    };
+  }, [leafletLoaded]);
+
+  // Update Map markers and zoom to selected location
+  useEffect(() => {
+    if (!leafletLoaded || !mapRef.current || !markersGroupRef.current) return;
+    const L = (window as any).L;
+    if (!L) return;
+
     const map = mapRef.current;
     const markersGroup = markersGroupRef.current;
 
@@ -370,12 +602,53 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
     // Redraw markers
     locations.forEach((loc) => {
       const isSelected = loc.id === selectedLoc.id;
-      const marker = L.marker([loc.lat, loc.lon]).addTo(markersGroup);
       
+      // Filter alerts for this specific location
+      const cityAlerts = (alerts || []).filter(
+        (a: TravelAlert) => a.destinationId === loc.id || (a.destinationId === "all" && loc.id !== "jaffna" && loc.id !== "nuwaraeliya")
+      );
+      
+      const hasDanger = cityAlerts.some((a: TravelAlert) => a.severity === "danger");
+      const hasWarning = cityAlerts.some((a: TravelAlert) => a.severity === "warning");
+      
+      let color = "#10b981"; // Safe Green
+      if (hasDanger) {
+        color = "#ef4444"; // Danger Red
+      } else if (hasWarning) {
+        color = "#f59e0b"; // Warning Amber
+      }
+
+      // Custom marker icon with CSS pulsing glow
+      const customIcon = L.divIcon({
+        html: `
+          <div style="position: relative; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;">
+            <div style="position: absolute; width: 28px; height: 28px; border-radius: 50%; background-color: ${color}; opacity: 0.25; animation: ping-glow 1.5s ease-in-out infinite;"></div>
+            <div style="position: relative; width: 14px; height: 14px; border-radius: 50%; background-color: ${color}; border: 2.5px solid #ffffff; box-shadow: 0 2px 5px rgba(0,0,0,0.35);"></div>
+          </div>
+        `,
+        className: "custom-safety-marker",
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+        popupAnchor: [0, -10]
+      });
+
+      const marker = L.marker([loc.lat, loc.lon], { icon: customIcon }).addTo(markersGroup);
+      
+      let alertInfoHtml = "";
+      if (cityAlerts.length > 0) {
+        alertInfoHtml = cityAlerts.map((a: TravelAlert) => `
+          <div style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e2e8f0; color: ${a.severity === 'danger' ? '#ef4444' : '#d97706'};">
+            <strong style="font-weight: 800;">[WARNING] ${a.title}</strong>
+            <p style="margin: 2px 0 0 0; color: #475569; font-size: 10px; line-height: 1.3;">${a.message}</p>
+          </div>
+        `).join("");
+      }
+
       const popupContent = `
-        <div style="font-family: sans-serif; font-size: 11px; padding: 2px;">
-          <h4 style="margin: 0 0 4px 0; color: #0f172a; font-weight: 800;">${loc.name}</h4>
-          <p style="margin: 0; color: #10b981; font-weight: 700;">${loc.temp}°C — ${loc.condition}</p>
+        <div style="font-family: sans-serif; font-size: 11px; padding: 2px; min-width: 160px; max-width: 220px; line-height: 1.4;">
+          <h4 style="margin: 0 0 2px 0; color: #0f172a; font-weight: 800; font-size: 12px;">${loc.name}</h4>
+          <p style="margin: 0; color: #0284c7; font-weight: 700;">Weather: ${loc.temp}°C — ${loc.condition}</p>
+          ${alertInfoHtml}
         </div>
       `;
       marker.bindPopup(popupContent);
@@ -386,14 +659,14 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
         setTimeout(() => marker.openPopup(), 1000);
       }
     });
-  }, [leafletLoaded, locations, selectedLoc.id]);
+  }, [leafletLoaded, locations, selectedLoc.id, alerts]);
 
   const handleSelectLocation = (loc: WeatherLocation) => {
     setSelectedLoc(loc);
     setSearchError("");
   };
 
-  const handleAddLocation = (e: React.FormEvent) => {
+  const handleAddLocation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
 
@@ -424,7 +697,31 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
 
     let matched = coordDatabase[query];
 
-    // Fallback Mock resolver if not pre-mapped
+    // Query Nominatim API if not in the local common dictionary
+    if (!matched) {
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query + " sri lanka")}&format=json&limit=1`, {
+          headers: {
+            "Accept-Language": "en"
+          }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.length > 0) {
+            const firstResult = data[0];
+            matched = {
+              lat: Number(parseFloat(firstResult.lat).toFixed(4)),
+              lon: Number(parseFloat(firstResult.lon).toFixed(4)),
+              name: firstResult.display_name.split(",")[0]
+            };
+          }
+        }
+      } catch (err) {
+        console.error("Nominatim geocoding error:", err);
+      }
+    }
+
+    // Fallback Mock resolver if geocoding fails and not pre-mapped
     if (!matched) {
       // Create random coordinates bounded inside Sri Lanka boundary box
       const randomLat = 6.0 + Math.random() * 3.5;
@@ -434,6 +731,16 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
         lon: Number(randomLon.toFixed(4)),
         name: searchQuery.trim().charAt(0).toUpperCase() + searchQuery.trim().slice(1)
       };
+    }
+
+    // Check if the generated ID already exists to prevent duplicate keys (e.g. searching "gampaha" yields "Gampaha District")
+    const generatedId = matched.name.toLowerCase().replace(/\s+/g, "");
+    const existingById = locations.find((l) => l.id === generatedId);
+    if (existingById) {
+      setSelectedLoc(existingById);
+      setSearchQuery("");
+      setSearchError("");
+      return;
     }
 
     // Generate random tropical weather statistics
@@ -556,8 +863,9 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
               </div>
               {searchError && <p className="text-[10px] text-red-500 font-semibold">{searchError}</p>}
             </form>
-            <p className="text-[10px] text-slate-400 leading-normal">
-              💡 Coordinates are geocoded automatically. New locations will append to your climate tracker.
+            <p className="text-[10px] text-slate-400 leading-normal flex items-center gap-1.5">
+              <svg className="w-3.5 h-3.5 text-amber-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg>
+              <span>Coordinates are geocoded automatically. New locations will append to your climate tracker.</span>
             </p>
           </div>
 
@@ -649,8 +957,9 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
           {/* AI Weather Safety & Advisory Panel */}
           <div className="bg-card-bg border border-border-custom rounded-2xl p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
-              <h4 className="font-bold text-xs text-primary uppercase tracking-wider flex items-center gap-1">
-                ✨ AI Weather Safety & Advisory
+              <h4 className="font-bold text-xs text-primary uppercase tracking-wider flex items-center gap-1.5">
+                <svg className="w-4 h-4 text-amber-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" /></svg>
+                <span>AI Weather Safety &amp; Advisory</span>
               </h4>
               <button
                 type="button"
@@ -752,6 +1061,110 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
             )}
           </div>
 
+          {/* Real-Time Global Disasters Feed */}
+          <div className="bg-card-bg border border-border-custom rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="font-bold text-xs text-primary uppercase tracking-wider flex items-center gap-1.5">
+                <svg className="w-4 h-4 text-red-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+                <span>Real-Time Global Disasters Feed</span>
+              </h4>
+              <button
+                type="button"
+                onClick={fetchDisasters}
+                disabled={loadingDisasters}
+                className="text-[10px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 rounded-lg transition-all font-bold cursor-pointer"
+              >
+                {loadingDisasters ? "Refreshing..." : "Refresh Feed"}
+              </button>
+            </div>
+
+            {loadingDisasters ? (
+              <div className="py-8 flex flex-col items-center justify-center space-y-2">
+                <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                <p className="text-[10px] text-slate-455 font-bold">Querying live global disaster databases...</p>
+              </div>
+            ) : disasterError ? (
+              <p className="text-[10px] text-red-550 font-semibold">{disasterError}</p>
+            ) : disasters.length === 0 ? (
+              <p className="text-[10px] text-slate-400">No active disaster events detected by GDACS.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[400px] overflow-y-auto pr-1 scrollbar-thin">
+                {disasters.map((disaster) => {
+                  const hasAdvisory = disasterAdvisories[disaster.id];
+                  const alertBadgeColor = 
+                    disaster.alertlevel === "Red" 
+                      ? "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20" 
+                      : disaster.alertlevel === "Orange"
+                        ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
+                        : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-450 border-emerald-500/20";
+                  
+                  return (
+                    <div key={disaster.id} className="bg-slate-50 dark:bg-slate-900 border border-border-custom rounded-xl p-4 flex flex-col justify-between space-y-3">
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full border ${alertBadgeColor}`}>
+                            {disaster.alertlevel} Alert
+                          </span>
+                          <span className="text-[9px] text-slate-400 font-semibold">
+                            {new Date(disaster.fromdate).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <div>
+                          <h5 className="font-extrabold text-xs text-slate-800 dark:text-slate-100">{disaster.name}</h5>
+                          <p className="text-[10px] text-slate-455 mt-0.5 font-bold">Location: {disaster.country}</p>
+                          <p className="text-[10px] text-slate-500 leading-relaxed mt-1">{disaster.severity}</p>
+                        </div>
+                      </div>
+
+                      {hasAdvisory && (
+                        <div className="bg-primary/5 dark:bg-emerald-950/20 border-l-2 border-primary p-2.5 rounded-r-lg text-[10px] text-slate-655 dark:text-slate-350 leading-relaxed">
+                          <span className="font-bold block text-primary mb-0.5 text-[9px] uppercase tracking-wider">AI Safety Advisory:</span>
+                          {hasAdvisory}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2 pt-1 border-t border-border-custom/50">
+                        <button
+                          type="button"
+                          onClick={() => handlePlotDisaster(disaster)}
+                          className="flex-1 text-[9px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-355 py-1.5 rounded-lg transition-colors font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <svg className="w-3 h-3 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                          </svg>
+                          <span>Plot on Map</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAnalyzeDisaster(disaster)}
+                          disabled={analyzingDisasterId === disaster.id}
+                          className="flex-1 text-[9px] bg-primary hover:bg-primary-hover text-white py-1.5 rounded-lg transition-colors font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          {analyzingDisasterId === disaster.id ? (
+                            <>
+                              <div className="w-2.5 h-2.5 border border-white border-t-transparent rounded-full animate-spin" />
+                              <span>Analyzing...</span>
+                            </>
+                          ) : (
+                            <>
+                              <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                              </svg>
+                              <span>AI Analyze</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Interactive Map Box */}
           <div className="bg-card-bg border border-border-custom rounded-2xl shadow-xs overflow-hidden relative space-y-3 p-4">
             <div className="flex justify-between items-center px-1">
@@ -768,11 +1181,36 @@ Please provide a short, exactly 2-sentence weather safety & travel advisory. Inc
                 </div>
               )}
               <div ref={mapContainerRef} className="w-full h-full" style={{ zIndex: 1 }} />
+              
+              {/* Safety Heatmap Legend */}
+              <div className="absolute bottom-4 left-4 bg-white/95 dark:bg-slate-900/95 border border-border-custom px-3 py-2.5 rounded-xl shadow-lg z-20 text-[10px] space-y-1.5 backdrop-blur-xs max-w-40 font-bold text-slate-700 dark:text-slate-350">
+                <p className="uppercase text-[9px] font-black tracking-wider text-slate-400 border-b border-border-custom/50 pb-1 mb-1">Safety Alert Legend</p>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#ef4444] shrink-0 animate-pulse" />
+                  <span>Danger Alert</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b] shrink-0" />
+                  <span>Warning Advisory</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#10b981] shrink-0" />
+                  <span>Safe / Clear</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
       </div>
+      
+      <style>{`
+        @keyframes ping-glow {
+          0% { transform: scale(0.7); opacity: 0.6; }
+          70% { transform: scale(1.3); opacity: 0.05; }
+          100% { transform: scale(0.7); opacity: 0.6; }
+        }
+      `}</style>
     </div>
   );
 }

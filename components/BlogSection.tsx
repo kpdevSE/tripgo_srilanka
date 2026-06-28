@@ -284,16 +284,22 @@ Return ONLY the 3 bulleted sentences, no extra introduction or explanation. Keep
             <div className="bg-primary/5 border border-primary/10 rounded-xl p-3.5 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold text-primary uppercase tracking-wider flex items-center gap-1">
-                  ✨ AI Key Takeaways
+                  <svg className="w-3.5 h-3.5 text-primary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+                  </svg>
+                  <span>AI Key Takeaways</span>
                 </span>
                 <div className="flex gap-1.5">
                   {takeaways && (
                     <button
                       type="button"
                       onClick={() => setShowReceiptModal(true)}
-                      className="text-[9px] bg-slate-800 hover:bg-slate-900 text-white px-2 py-0.5 rounded transition-colors font-bold cursor-pointer"
+                      className="text-[9px] bg-slate-800 hover:bg-slate-900 text-white px-2 py-0.5 rounded transition-colors font-bold cursor-pointer flex items-center gap-1"
                     >
-                      📄 View Receipt
+                      <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                      <span>View Receipt</span>
                     </button>
                   )}
                   <button
@@ -332,7 +338,9 @@ Return ONLY the 3 bulleted sentences, no extra introduction or explanation. Keep
                 onClick={() => handleLikePost(selectedPost.id || selectedPost._id!)}
                 className="flex items-center gap-1.5 text-slate-500 hover:text-red-500 font-bold transition-all px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-border-custom cursor-pointer"
               >
-                <span>❤️</span>
+                <svg className="w-3.5 h-3.5 text-red-500 fill-current" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                </svg>
                 <span>{selectedPost.likes} Likes</span>
               </button>
             </div>
@@ -403,8 +411,11 @@ Return ONLY the 3 bulleted sentences, no extra introduction or explanation. Keep
                 </button>
               </form>
             ) : (
-              <div className="bg-amber-500/5 border border-amber-500/10 rounded-2xl p-4.5 text-center text-xs text-slate-500">
-                🔒 <strong>Join the Conversation:</strong> Please log in or register using the top-right menu to write comments under this post.
+              <div className="bg-amber-500/5 border border-amber-500/10 rounded-2xl p-4.5 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5">
+                <svg className="w-4 h-4 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                <span><strong>Join the Conversation:</strong> Please log in or register using the top-right menu to write comments under this post.</span>
               </div>
             )}
           </div>
@@ -590,7 +601,9 @@ Return ONLY the 3 bulleted sentences, no extra introduction or explanation. Keep
                         onClick={(e) => { e.stopPropagation(); handleLikePost(post.id); }}
                         className="flex items-center gap-1 text-slate-400 hover:text-red-500 text-xs transition-colors cursor-pointer"
                       >
-                        <span>❤️</span>
+                        <svg className="w-3 h-3 text-red-500 fill-current" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                        </svg>
                         <span className="font-bold">{post.likes} likes</span>
                       </button>
                       <span className="text-[10px] text-primary font-bold hover:underline flex items-center gap-0.5">

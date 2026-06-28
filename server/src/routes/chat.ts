@@ -4,24 +4,21 @@ import { adminMiddleware, AuthenticatedRequest } from "../middleware/auth";
 
 const router = Router();
 
-// @route   GET /api/chat
-// @desc    Get all chat messages
 router.get("/", async (req, res) => {
   try {
-    // Sort by timestamp desc, or asc depending on frontend.
-    // The frontend lists messages, usually prepending new messages. So descending is good.
-    const messages = await ChatMessage.find({}).sort({ timestamp: -1 });
+    const messages = await ChatMessage.find({})
+      .populate("user", "name profilePicture role")
+      .populate("replies.user", "name profilePicture role")
+      .sort({ timestamp: -1 });
     return res.json(messages);
   } catch (error: any) {
     return res.status(500).json({ error: error.message || "Failed to retrieve chat messages." });
   }
 });
 
-// @route   POST /api/chat
-// @desc    Post a new chat message
 router.post("/", async (req, res) => {
   try {
-    const { author, role, avatar, message, channel } = req.body;
+    const { author, role, avatar, message, channel, userId } = req.body;
 
     if (!author || !message) {
       return res.status(400).json({ error: "Author and message are required." });
@@ -34,21 +31,23 @@ router.post("/", async (req, res) => {
       message,
       channel: channel || "general",
       timestamp: new Date().toISOString(),
+      user: userId || undefined,
       replies: []
     });
 
     await newMessage.save();
+    if (userId) {
+      await newMessage.populate("user", "name profilePicture role");
+    }
     return res.status(201).json(newMessage);
   } catch (error: any) {
     return res.status(500).json({ error: error.message || "Failed to post message." });
   }
 });
 
-// @route   POST /api/chat/:id/reply
-// @desc    Reply to an existing chat message
 router.post("/:id/reply", async (req, res) => {
   try {
-    const { author, role, avatar, message } = req.body;
+    const { author, role, avatar, message, userId } = req.body;
 
     if (!author || !message) {
       return res.status(400).json({ error: "Author and message are required for reply." });
@@ -65,9 +64,13 @@ router.post("/:id/reply", async (req, res) => {
           role: role || "Traveler",
           avatar: avatar || "🧗",
           message,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
+          user: userId || undefined
         });
         await customChat.save();
+        if (userId) {
+          await customChat.populate("replies.user", "name profilePicture role");
+        }
         return res.json(customChat);
       }
       return res.status(404).json({ error: "Parent chat message not found." });
@@ -79,10 +82,14 @@ router.post("/:id/reply", async (req, res) => {
       role: role || "Traveler",
       avatar: avatar || "🧗",
       message,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
+      user: userId || undefined
     });
 
     await chat.save();
+    if (userId) {
+      await chat.populate("replies.user", "name profilePicture role");
+    }
     return res.json(chat);
   } catch (error: any) {
     return res.status(500).json({ error: error.message || "Failed to add reply." });

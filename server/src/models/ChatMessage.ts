@@ -7,6 +7,7 @@ export interface IChatReply {
   avatar: string;
   message: string;
   timestamp: string;
+  user?: any; // populated User reference
 }
 
 export interface IChatMessage extends Document {
@@ -17,6 +18,7 @@ export interface IChatMessage extends Document {
   timestamp: string;
   channel: "general" | "qa";
   replies: IChatReply[];
+  user?: any; // populated User reference
 }
 
 const ChatReplySchema = new Schema({
@@ -25,7 +27,8 @@ const ChatReplySchema = new Schema({
   role: { type: String, required: true },
   avatar: { type: String, default: "🧗" },
   message: { type: String, required: true },
-  timestamp: { type: String, required: true }
+  timestamp: { type: String, required: true },
+  user: { type: Schema.Types.ObjectId, ref: "User" }
 });
 
 const ChatMessageSchema: Schema = new Schema({
@@ -40,6 +43,7 @@ const ChatMessageSchema: Schema = new Schema({
   message: { type: String, required: true },
   timestamp: { type: String, required: true },
   channel: { type: String, required: true, enum: ["general", "qa"], default: "general" },
+  user: { type: Schema.Types.ObjectId, ref: "User" },
   replies: { type: [ChatReplySchema], default: [] }
 });
 

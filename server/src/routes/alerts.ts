@@ -35,6 +35,82 @@ router.get("/", async (req, res) => {
   }
 });
 
+// @route   GET /api/alerts/gdacs
+// @desc    Get real-time global disasters from GDACS API
+router.get("/gdacs", async (req, res) => {
+  try {
+    const apiRes = await fetch("https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?pagesize=20");
+    if (!apiRes.ok) {
+      throw new Error(`GDACS API responded with status ${apiRes.status}`);
+    }
+    const data: any = await apiRes.json();
+    
+    let features = [];
+    if (data && data.features) {
+      features = data.features;
+    } else if (Array.isArray(data)) {
+      features = data;
+    }
+    
+    const mappedEvents = features.map((f: any) => {
+      const p = f.properties || {};
+      const geom = f.geometry || {};
+      
+      let typeLabel = p.eventtype || "Unknown Disruption";
+      if (p.eventtype === "EQ") typeLabel = "Earthquake";
+      else if (p.eventtype === "TC") typeLabel = "Tropical Cyclone";
+      else if (p.eventtype === "FL") typeLabel = "Flood";
+      else if (p.eventtype === "VO") typeLabel = "Volcanic Eruption";
+      else if (p.eventtype === "WF") typeLabel = "Wildfire";
+      else if (p.eventtype === "DR") typeLabel = "Drought";
+
+      return {
+        id: p.eventid ? String(p.eventid) : p.glide || Math.random().toString(),
+        eventtype: p.eventtype || "EQ",
+        typeLabel,
+        name: p.name || `${typeLabel} Alert`,
+        description: p.description || p.htmldescription || "No details provided.",
+        alertlevel: p.alertlevel || "Green", // Red, Orange, Green
+        country: p.country || "Global",
+        fromdate: p.fromdate || new Date().toISOString(),
+        severity: p.severitydata?.severitytext || (p.severitydata?.severity ? `${p.severitydata.severity} ${p.severitydata.severityunit || ""}` : "Moderate"),
+        coordinates: geom.coordinates || [80.7718, 7.8731] // [lon, lat]
+      };
+    });
+    
+    return res.json(mappedEvents);
+  } catch (error: any) {
+    console.error("GDACS fetch failed, using fallback mock data:", error.message);
+    const fallback = [
+      {
+        id: "mock-1",
+        eventtype: "EQ",
+        typeLabel: "Earthquake",
+        name: "Earthquake off Coast of South Asia",
+        description: "A minor seismic activity recorded in the Indian Ocean. No tsunami warnings issued.",
+        alertlevel: "Green",
+        country: "Sri Lanka",
+        fromdate: new Date().toISOString(),
+        severity: "Magnitude 4.2M, Depth: 10km",
+        coordinates: [81.5, 6.2]
+      },
+      {
+        id: "mock-2",
+        eventtype: "TC",
+        typeLabel: "Tropical Cyclone",
+        name: "Tropical Cyclone Warning",
+        description: "High winds and storm surges expected along the eastern coast of Sri Lanka.",
+        alertlevel: "Orange",
+        country: "Sri Lanka",
+        fromdate: new Date().toISOString(),
+        severity: "Category 1, Wind: 120 km/h",
+        coordinates: [81.8, 8.5]
+      }
+    ];
+    return res.json(fallback);
+  }
+});
+
 // @route   POST /api/alerts
 // @desc    Simulate/create a travel alert
 router.post("/", async (req, res) => {

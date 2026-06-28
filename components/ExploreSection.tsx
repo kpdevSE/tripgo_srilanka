@@ -139,7 +139,7 @@ export default function ExploreSection({
 
   // Selected destination for detail modal
   const [selectedDest, setSelectedDest] = useState<Destination | null>(null);
-  const [modalTab, setModalTab] = useState<"info" | "alerts" | "reviews" | "map">("info");
+  const [modalTab, setModalTab] = useState<"info" | "alerts" | "reviews" | "map" | "food">("info");
 
   // Reviews state (local & backend synced)
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -167,6 +167,10 @@ export default function ExploreSection({
   const [sentimentData, setSentimentData] = useState<SentimentData | null>(null);
   const [loadingSentiment, setLoadingSentiment] = useState<boolean>(false);
 
+  // AI Gastronomy states
+  const [aiFoodGuide, setAiFoodGuide] = useState<string>("");
+  const [loadingFoodGuide, setLoadingFoodGuide] = useState<boolean>(false);
+
   useEffect(() => {
     if (typeof window !== "undefined" && window.speechSynthesis) {
       synthRef.current = window.speechSynthesis;
@@ -178,6 +182,7 @@ export default function ExploreSection({
     setAiInsight("");
     setAudioGuideScript("");
     setSentimentData(null);
+    setAiFoodGuide("");
     if (synthRef.current) {
       synthRef.current.cancel();
     }
@@ -360,6 +365,51 @@ Ensure responses are premium, concise, structured with clear bold headers (e.g. 
       setAiInsight("Error connecting to AI helper.");
     } finally {
       setLoadingInsight(false);
+    }
+  };
+
+  const handleFetchFoodGuide = async () => {
+    if (!selectedDest) return;
+    setLoadingFoodGuide(true);
+    try {
+      const dietPref = user?.preferences?.find(p => p.startsWith("diet:"))?.replace("diet:", "") || "None";
+      const promptMessage = `Provide a localized gastronomy and traditional food guide for ${selectedDest.name} in ${selectedDest.region}, Sri Lanka.
+The traveler has the following dietary preference/restriction: ${dietPref}.
+Please recommend 3 traditional dishes or local food experiences in ${selectedDest.name} (or the broader ${selectedDest.region} region) that match this dietary preference.
+For each dish/experience, explain:
+1. What it is and its main ingredients.
+2. Why it fits the dietary preference.
+3. 1-2 authentic spots or local eating options in this area.
+Also, provide a 1-sentence tip on local dining etiquette in Sri Lanka.
+Format the response with clear bold headers (e.g. ###) and bullet points. Make sure all prices or cost estimates are strictly in Sri Lankan Rupees (LKR).
+Do not include raw single quotes in JSX, make sure to escape them or return clean text.`;
+
+      console.log("[FRONTEND EXPLORE SECTION AI FOOD GUIDE] Request Prompt:", promptMessage);
+
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          message: promptMessage
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log("[FRONTEND EXPLORE SECTION AI FOOD GUIDE] Response Success:", data);
+        setAiFoodGuide(data.response);
+      } else {
+        console.error("[FRONTEND EXPLORE SECTION AI FOOD GUIDE] Server Error Status:", res.status);
+        setAiFoodGuide("Failed to generate AI culinary recommendations. Please try again.");
+      }
+    } catch (err) {
+      console.error("[FRONTEND EXPLORE SECTION AI FOOD GUIDE] Error occurred:", err);
+      setAiFoodGuide("Error connecting to AI helper.");
+    } finally {
+      setLoadingFoodGuide(false);
     }
   };
 
@@ -946,6 +996,15 @@ Ensure responses are premium, concise, structured with clear bold headers (e.g. 
               >
                 {t.reviews} ({reviews.filter((r) => r.destinationId === selectedDest.id).length})
               </button>
+              <button
+                onClick={() => setModalTab("food")}
+                className={`flex-1 py-3 text-center text-xs font-bold border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
+                  modalTab === "food" ? "border-primary text-primary" : "border-transparent text-slate-500"
+                }`}
+              >
+                <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 15.582V14M3 15.582V14m0 0a8.003 8.003 0 0116 0M3 14h16m-9-6v3m3-3v3M7 8v3" /></svg>
+                <span>Local Food</span>
+              </button>
             </div>
 
             {/* Modal Scrollable Content */}
@@ -1395,6 +1454,49 @@ Ensure responses are premium, concise, structured with clear bold headers (e.g. 
                             </p>
                           </div>
                         ))
+                    )}
+                  </div>
+                </div>
+              )}
+              {modalTab === "food" && (
+                <div className="space-y-6 animate-fade-in">
+                  <div className="bg-amber-500/5 border border-amber-500/10 rounded-xl p-4.5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-amber-655 dark:text-amber-400">
+                        <svg className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 15.582V14M3 15.582V14m0 0a8.003 8.003 0 0116 0M3 14h16m-9-6v3m3-3v3M7 8v3" /></svg>
+                        <h4 className="font-bold text-xs uppercase tracking-wider">AI Local Food &amp; Culinary Guide</h4>
+                      </div>
+                      <button
+                        onClick={handleFetchFoodGuide}
+                        disabled={loadingFoodGuide}
+                        className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                      >
+                        {loadingFoodGuide ? "Preparing..." : aiFoodGuide ? "Regenerate Guide" : "Explore Dishes"}
+                      </button>
+                    </div>
+
+                    <div className="text-slate-500 text-[11px] leading-relaxed border-t border-amber-500/10 pt-2 flex items-center justify-between">
+                      <span>
+                        Dietary Preference: <strong className="text-amber-700 dark:text-amber-300 capitalize">{user?.preferences?.find(p => p.startsWith("diet:"))?.replace("diet:", "") || "None / Anything"}</strong>
+                      </span>
+                      {!user && (
+                        <span className="text-red-500 italic text-[10px]">Log in to customize culinary advice to your diet</span>
+                      )}
+                    </div>
+
+                    {loadingFoodGuide ? (
+                      <div className="py-6 flex flex-col items-center justify-center space-y-2">
+                        <div className="w-5 h-5 border-2 border-amber-600 border-t-transparent rounded-full animate-spin"></div>
+                        <p className="text-[10px] text-slate-500">Querying Gemini culinary advisor...</p>
+                      </div>
+                    ) : aiFoodGuide ? (
+                      <div className="text-xs space-y-1 bg-white dark:bg-slate-900/60 p-4 rounded-lg border border-border-custom max-h-72 overflow-y-auto leading-relaxed text-slate-600 dark:text-slate-350">
+                        {formatMarkdown(aiFoodGuide)}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 leading-relaxed pt-1">
+                        Click the button to get Gemini to construct a localized gastronomy profile for {selectedDest.name}. We will filter traditional Sri Lankan dishes (ingredients, prep style) and authentic dining spots in {selectedDest.region} tailored specifically to your diet.
+                      </p>
                     )}
                   </div>
                 </div>
